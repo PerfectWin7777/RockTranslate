@@ -30,6 +30,24 @@
 
 ### 📥 [Click here to download the standalone Windows Desktop GUI Installer v2.0.8.1 (.exe)](https://github.com/PerfectWin7777/RockTranslate/releases/download/v2.0.8.1/RockTranslate_Setup_v2.0.8.1.exe)
 
+> **In one sentence:** RockTranslate translates scientific PDFs with AI while keeping the exact layout (equations, columns, tables and figures stay in place). It is also a reader that explains the paper, and an extractor that turns PDFs into JSON/Markdown for RAG. Free, open source (MIT), runs locally with Ollama or with your own API key.
+
+**Quick start:** `pip install "rocktranslate[gui]"` then `rocktranslate-gui`, or the Windows installer above. *(Windows may show "Windows protected your PC" because the installer is not code-signed yet: click **More info → Run anyway**.)*
+
+<details>
+<summary><strong>📑 Table of contents</strong></summary>
+
+1. [Introduction & Origin Story](#1-introduction--origin-story)
+2. [Key Features](#2-key-features)
+3. [Installation](#3-installation)
+4. [Visual Demonstration (Before & After)](#4-visual-demonstration-before--after)
+5. [The Four Ways to Use RockTranslate](#5-the-four-ways-to-use-rocktranslate) — GUI, CLI, Python API, structured extraction, reading assistant, AI agent skills
+6. [Known Limitations & Roadmap](#6-known-limitations--roadmap-todo)
+7. [Contributing & Community Support](#7-contributing--community-support)
+8. [Acknowledgements & Credits](#8-acknowledgements--credits)
+
+</details>
+
 ---
 
 ## 1. Introduction & Origin Story
@@ -54,9 +72,6 @@ RockTranslate is a desktop application designed for translating scientific, tech
 
 Built with a local-first architecture, RockTranslate prioritizes performance, reliability, and user control. The application combines advanced document analysis, intelligent translation workflows, and high-fidelity PDF reconstruction to deliver professional-quality results.
 
-*   **New in 2.0.8 — talk with the paper:** next to Translate and Explain, **Discuter** (Ctrl+L) is a conversation about the passage you selected ("explain it with an example", "solve this exercise step by step"), grounded in its page; ask by **voice** and hear answers **read aloud**. Translations in the bubble keep the passage's layout (paragraphs, lists, subscripts). Open a PDF from **anything you copied** (Ctrl+V: a file copied in the Explorer, a path, a link, an arXiv id), **highlights** shown on the translation and exported **into the PDF**, **TMX** translation memory, icons everywhere. [Full list →](CHANGELOG.md)
-*   **New in 2.0.7 — sideways tables, rotation and a toolbar:** tables printed sideways (rotated 90°) are now translated in place and keep their rotation, each cell in its column; a **quick actions toolbar** in the menu bar (translate the page, views, night, search, questions, snapshot…) with **rotate ↺ ↻ by 90°** for both panes, to read sideways pages comfortably. Also: narrow side captions are translated as one paragraph, switching the target language restores the original text exactly, and "reset and translate again" really translates again. [Full list →](CHANGELOG.md)
-*   **A PDF reader that understands the paper (new in 2.0.6):** select 4 lines and read their translation or a plain explanation in a bubble within ~2 s; hover a citation, figure or equation to preview it; ask the paper a question and land on the exact passage; summaries per section, paper glossary, notes, night reading, tabs, command palette. [See it →](#e-read-with-rocktranslate-new-in-206)
 *   **Layout-Preserved PDF Translation:** Retains the exact geometry, columns, margins, and alignment of the original document [2].
 *   **Paragraph-Level Translation with Justified Reflow (new in 2.0.5):** Lines are regrouped into real paragraphs, translated as whole sentences, then reflowed into the original line boxes with one uniform scale per paragraph — justified when the source was justified, like professional document translators.
 *   **Protected PDFs:** Copy-restricted publisher PDFs open normally; password-protected PDFs prompt for their password (kept in memory only).
@@ -73,6 +88,12 @@ Built with a local-first architecture, RockTranslate prioritizes performance, re
 *   **Lightweight and Responsive User Experience:** Optimized loading speeds and visual feedback indicators.
 *   **Privacy-Conscious Workflow:** Supports offline and local-first execution via local LLMs (Ollama) to guarantee complete data privacy.
 *   **Open-Source and Community-Driven:** Built entirely on open-source foundations, giving control back to the scientific community.
+
+### 🆕 Latest additions
+
+*   **New in 2.0.8 — talk with the paper:** next to Translate and Explain, **Discuter** (Ctrl+L) is a conversation about the passage you selected ("explain it with an example", "solve this exercise step by step"), grounded in its page; ask by **voice** and hear answers **read aloud**. Translations in the bubble keep the passage's layout (paragraphs, lists, subscripts). Open a PDF from **anything you copied** (Ctrl+V: a file copied in the Explorer, a path, a link, an arXiv id), **highlights** shown on the translation and exported **into the PDF**, **TMX** translation memory, icons everywhere. [Full list →](CHANGELOG.md)
+*   **New in 2.0.7 — sideways tables, rotation and a toolbar:** tables printed sideways (rotated 90°) are now translated in place and keep their rotation, each cell in its column; a **quick actions toolbar** in the menu bar (translate the page, views, night, search, questions, snapshot…) with **rotate ↺ ↻ by 90°** for both panes, to read sideways pages comfortably. Also: narrow side captions are translated as one paragraph, switching the target language restores the original text exactly, and "reset and translate again" really translates again. [Full list →](CHANGELOG.md)
+*   **A PDF reader that understands the paper (new in 2.0.6):** select 4 lines and read their translation or a plain explanation in a bubble within ~2 s; hover a citation, figure or equation to preview it; ask the paper a question and land on the exact passage; summaries per section, paper glossary, notes, night reading, tabs, command palette. [See it →](#e-read-with-rocktranslate-new-in-206)
 
 ---
 
@@ -586,6 +607,8 @@ We believe in making scientific literature universally accessible and welcome co
 *   **Bug Reports & Edge Cases:** Found a PDF with highly complex LaTeX layout issues? Open an issue and upload the file (or a sample page) so we can optimize our BeautifulSoup parser rules.
 *   **Translation & Localization:** Contribute internationalization dictionaries (in `src/rocktranslate/assets/ui/js/i18n.js`) to make the user interface available in more languages.
 *   **Prompt Optimization:** Help us refine the instructions in `prompts.py` to further improve terminology preservation and tag alignment across different languages.
+
+⭐ **If RockTranslate helped you read or translate a paper, starring the repository is the simplest way to help:** it lets other students and researchers find it.
 
 To contribute, please fork the repository, make your changes in a dedicated branch, and submit a pull request. For major architectural modifications, feel free to open an issue first to discuss your ideas with the core maintainers.
 
