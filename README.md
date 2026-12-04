@@ -591,7 +591,7 @@ More in [`skills/`](skills/).
 *   [x] **Agent skill: free `extract-scientific-pdf`** for AI agents ([skills/](skills/)).
 *   [x] **Chat about a passage, voice, highlights in the translation and into the PDF, TMX export** (2.0.8).
 *   [x] **Sideways tables translated in place, page rotation and quick actions toolbar** (2.0.7).
-*   [x] **Reading assistant and PDF reader features** (2.0.6) — see §5.E and [ROADMAP_v2.0.6.md](ROADMAP_v2.0.6.md) for the 19 items and where each one lives in the code.
+*   [x] **Reading assistant and PDF reader features** (2.0.6) — see §5.E and the [CHANGELOG](CHANGELOG.md).
 *   [ ] **Ask across several papers** (a local library of the PDFs you read).
 *   [ ] **Tables drawn as single text runs** split into cells; multi-level table headers.
 *   [ ] **Scanned PDF support** through a local OCR fallback.
