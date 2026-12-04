@@ -151,6 +151,10 @@ def test_page_size_css_uses_each_page_size():
 
 # ─────────────────────────────────────────────────────────────────────────────
 # 3. LLM client (stubbed litellm)
+# `lc.litellm` is a lazy proxy; patch the real module it loads (`_load()`).
+# pytest >= 9.2 restores attributes from the target's own __dict__, which is
+# empty on the proxy, so patching the proxy deletes litellm.completion at
+# teardown and breaks every later test.
 # ─────────────────────────────────────────────────────────────────────────────
 
 def _fake_response(payload):
@@ -179,7 +183,7 @@ def test_rate_limit_is_retried_with_backoff(monkeypatch, client):
             raise RuntimeError("RateLimitError: 429 Too Many Requests")
         return _fake_response([{"id": "g-1", "translated": "Bonjour"}, {"id": "g-2", "translated": "Monde"}])
 
-    monkeypatch.setattr(lc.litellm, "completion", fake_completion)
+    monkeypatch.setattr(lc.litellm._load(), "completion", fake_completion)
     out = client.translate_batch(SEGS)
     assert out == [{"id": "g-1", "translated": "Bonjour"}, {"id": "g-2", "translated": "Monde"}]
     assert len(calls) == 3
@@ -194,7 +198,7 @@ def test_fatal_auth_error_stops_immediately(monkeypatch, client):
         calls.append(1)
         raise RuntimeError("AuthenticationError: invalid api key")
 
-    monkeypatch.setattr(lc.litellm, "completion", fake_completion)
+    monkeypatch.setattr(lc.litellm._load(), "completion", fake_completion)
     assert client.translate_batch(SEGS) is None
     assert len(calls) == 1
 
@@ -209,7 +213,7 @@ def test_omitted_and_hallucinated_ids(monkeypatch, client):
             return _fake_response([{"id": "g-1", "translated": "Bonjour"}, {"id": "g-99", "translated": "X"}])
         return _fake_response([{"id": "g-2", "translated": "Monde"}])
 
-    monkeypatch.setattr(lc.litellm, "completion", fake_completion)
+    monkeypatch.setattr(lc.litellm._load(), "completion", fake_completion)
     out = client.translate_batch(SEGS)
     assert out == [{"id": "g-1", "translated": "Bonjour"}, {"id": "g-2", "translated": "Monde"}]
     assert len(calls) == 2 and '"g-2"' in calls[1] and '"g-1"' not in calls[1]
@@ -226,7 +230,7 @@ def test_deepseek_thinking_disabled_and_fallback(monkeypatch, client):
         return _fake_response([{"id": "g-1", "translated": "a"}, {"id": "g-2", "translated": "b"}])
 
     lc.LLMClient._thinking_flag_rejected.discard("deepseek/deepseek-flash")
-    monkeypatch.setattr(lc.litellm, "completion", fake_completion)
+    monkeypatch.setattr(lc.litellm._load(), "completion", fake_completion)
     assert client.translate_batch(SEGS)
     assert seen[0]["extra_body"] == {"thinking": {"type": "disabled"}}
     assert "extra_body" not in seen[1]
