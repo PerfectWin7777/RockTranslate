@@ -2111,3 +2111,14 @@ html, body { max-width: 100%; overflow-x: clip; }
 @media (max-width: 960px) {
     .agent-skills { grid-template-columns: minmax(0, 1fr); gap: 18px; }
 }
+
+/* Install hint under the hero buttons (unsigned installer warning) */
+.hero-note {
+    margin: -0.6rem auto 1.6rem;
+    max-width: 640px;
+    font-size: 0.8rem;
+    line-height: 1.5;
+    opacity: 0.7;
+    text-align: center;
+}
+.hero-note code { font-size: 0.78rem; }
