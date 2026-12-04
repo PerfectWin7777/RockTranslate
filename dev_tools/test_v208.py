@@ -124,8 +124,8 @@ def test_transcription_picks_an_available_provider(monkeypatch):
         text = "hello"
         choices = [type("C", (), {"message": type("M", (), {"content": "bonjour"})()})()]
 
-    monkeypatch.setattr(assist.litellm, "completion", lambda **kw: calls.append(("completion", kw["model"])) or Resp())
-    monkeypatch.setattr(assist.litellm, "transcription", lambda **kw: calls.append(("transcription", kw["model"])) or Resp())
+    monkeypatch.setattr(assist.litellm._load(), "completion", lambda **kw: calls.append(("completion", kw["model"])) or Resp())
+    monkeypatch.setattr(assist.litellm._load(), "transcription", lambda **kw: calls.append(("transcription", kw["model"])) or Resp())
     for name in ("GEMINI_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     out = assist.transcribe_audio(b"x" * 2000, "audio/webm", {"Google Gemini": "g", "OpenAI": "o"}, prefer="OpenAI")
