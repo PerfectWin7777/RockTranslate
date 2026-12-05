@@ -28,6 +28,10 @@ jobs:
   windows-installer:
     needs: version
     runs-on: windows-latest
+    env:
+      # Code signing (SignPath Foundation, see tools/signing/README.md):
+      # only on main, and only once the SignPath variables are configured.
+      SIGN: ${{ github.ref == 'refs/heads/main' && vars.SIGNPATH_ORGANIZATION_ID != '' }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -65,6 +69,27 @@ jobs:
           if (-not $index) { throw "UI assets missing from the bundle" }
           $engine = Get-ChildItem -Recurse -Filter pdf2htmlEX.exe dist_desktop/RockTranslate
           if (-not $engine) { throw "pdf2htmlEX.exe missing from the bundle" }
+      - name: Upload the app executable for signing
+        id: app-unsigned
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-unsigned
+          path: dist_desktop/RockTranslate/RockTranslate.exe
+          if-no-files-found: error
+      - name: Sign the app executable (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'rocktranslate' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: app
+          github-artifact-id: ${{ steps.app-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist_desktop/RockTranslate
       - name: Build the installer (Inno Setup)
         shell: pwsh
         run: |
@@ -75,6 +100,37 @@ jobs:
           }
           & $iscc "/DMyAppVersion=${{ needs.version.outputs.version }}" dev_tools/installer.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+      - name: Upload the installer for signing
+        id: setup-unsigned
+        if: env.SIGN == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: setup-unsigned
+          path: dist_installer/RockTranslate_Setup_v${{ needs.version.outputs.version }}.exe
+          if-no-files-found: error
+      - name: Sign the installer (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'rocktranslate' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.setup-unsigned.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 3600
+          output-artifact-directory: dist_installer
+      - name: Check the signatures
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: |
+          foreach ($f in @("dist_desktop/RockTranslate/RockTranslate.exe", "dist_installer/RockTranslate_Setup_v${{ needs.version.outputs.version }}.exe")) {
+            $s = Get-AuthenticodeSignature $f
+            Write-Host "$f : $($s.Status) ($($s.SignerCertificate.Subject))"
+            if ($s.Status -ne "Valid") { throw "$f is not signed" }
+          }
+      # The published (signed when SIGN is on) installer, used by github-release
       - uses: actions/upload-artifact@v4
         with:
           name: RockTranslate_Setup_v${{ needs.version.outputs.version }}

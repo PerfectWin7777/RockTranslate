@@ -32,7 +32,7 @@
 
 > **In one sentence:** RockTranslate translates scientific PDFs with AI while keeping the exact layout (equations, columns, tables and figures stay in place). It is also a reader that explains the paper, and an extractor that turns PDFs into JSON/Markdown for RAG. Free, open source (MIT), runs locally with Ollama or with your own API key.
 
-**Quick start:** `pip install "rocktranslate[gui]"` then `rocktranslate-gui`, or the Windows installer above. *(Windows may show "Windows protected your PC" because the installer is not code-signed yet: click **More info → Run anyway**.)*
+**Quick start:** `pip install "rocktranslate[gui]"` then `rocktranslate-gui`, or the Windows installer above. *(Windows may show "Windows protected your PC" because the installer is not code-signed yet: click **More info → Run anyway**.)* · [Code signing policy](CODE_SIGNING_POLICY.md)
 
 <details>
 <summary><strong>📑 Table of contents</strong></summary>
