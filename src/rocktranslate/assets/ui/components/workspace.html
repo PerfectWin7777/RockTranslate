@@ -102,7 +102,7 @@
                         <div class="rt-a rt-md" :class="{ 'rt-typing': e.loading }" x-html="e.loading ? RT.esc(t('rd_working')) : RT.md(e.a)"></div>
                         <div class="rt-qa-actions" x-show="!e.loading">
                             <button type="button" class="rt-mini-btn" @click="RT.copyText(e.a)" :title="t('rd_copy_answer')">⧉ <span x-text="t('rd_copy')"></span></button>
-                            <button type="button" class="rt-mini-btn" @click="question = e.q; ask()" :title="t('rd_regenerate')">↻ <span x-text="t('rd_regenerate')"></span></button>
+                            <button type="button" class="rt-mini-btn" @click="regenerate(e)" :title="t('rd_regenerate')">↻ <span x-text="t('rd_regenerate')"></span></button>
                         </div>
                         <template x-for="(qt, k) in e.quotes" :key="k">
                             <button type="button" class="rt-quote" @click="openQuote(qt)">
@@ -112,6 +112,10 @@
                         </template>
                     </div>
                 </template>
+            </div>
+            <div class="rt-corpus" x-show="corpus.length" x-cloak>
+                <span x-text="t('rb_corpus', { n: corpus.length + 1, names: corpus.map(f => f.name).join(', ') })"></span>
+                <button type="button" class="rt-mini-btn" @click="corpus = []" :title="t('rb_corpus_clear')">✕</button>
             </div>
             <form class="rt-ask-form" @submit.prevent="ask()">
                 <textarea class="rt-sp-input" rows="2" x-ref="ask" x-model="question" :placeholder="t('rd_ask_ph')"

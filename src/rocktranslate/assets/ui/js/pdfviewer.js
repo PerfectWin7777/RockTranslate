@@ -155,7 +155,7 @@
         toggleThumbnails() {
             const a = need(); if (!a) return;
             const vm = a.viewsManager || a.pdfSidebar;
-            if (!vm) { toast('rb_soon', 'info'); return; }
+            if (!vm) { toast('rb_unavailable', 'warning'); return; }
             const open = vm.isOpen && vm.visibleView === SIDEBAR.thumbs;
             try {
                 if (open) vm.close(); else vm.switchView(SIDEBAR.thumbs, true);
@@ -240,7 +240,7 @@
         async saveAnnotated() {
             const a = need(); if (!a) return;
             const api = window.pywebview && window.pywebview.api;
-            if (!api || !api.save_annotated_pdf) { toast('rb_soon', 'info'); return; }
+            if (!api || !api.save_annotated_pdf) { toast('rb_unavailable', 'warning'); return; }
             let bytes;
             try {
                 // No edits in the viewer: the original bytes (the reader's marks are added in Python)

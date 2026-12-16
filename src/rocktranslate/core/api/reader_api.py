@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional
 from loguru import logger
 
 from ..assist import (ask_document, build_glossary, clean_selection, discuss_selection, explain_text,
-                      transcribe_audio, glossary_to_rules,
+                      transcribe_audio, glossary_to_rules, multi_documents, MULTI_TASKS,
                       page_texts, summarize_text, translate_text)
 from ..config_manager import config_db
 
@@ -239,6 +239,7 @@ class ReaderApiMixin:
     def assist_start(self, mode: str, text: str, req_id: str, extra: Optional[Dict[str, Any]] = None) -> Dict[str, str]:
         """
         Starts a reading-assistant request. mode: 'translate' (extra.structured) |
+        'multi' (extra.task compare|synthesis|ask, extra.paths, extra.include_active) |
         'explain' | 'summarize' (text = section text, extra.title) | 'ask' (text =
         question) | 'chat' (text = new message; extra.selection, extra.history, extra.page).
         The answer streams to window.rtAssistDelta, then window.rtAssistDone.
@@ -276,6 +277,17 @@ class ReaderApiMixin:
                     out = explain_text(client, text, lang, on_delta=on_delta, context=title)
                 elif mode == "summarize":
                     out = summarize_text(client, text, lang, title=extra.get("title"), on_delta=on_delta)
+                elif mode == "multi":
+                    docs, skipped = self._multi_docs(extra)
+                    if len(docs) < (1 if extra.get("task") == "ask" else 2):
+                        self._assist_done(req_id, {"ok": False, "error": "need_documents", "skipped": skipped})
+                        return
+                    out = multi_documents(client, docs, str(extra.get("task") or ""), text, lang, on_delta=on_delta)
+                    on_delta.flush()  # type: ignore[attr-defined]
+                    self._assist_done(req_id, {"ok": True, "text": out, "skipped": skipped,
+                                               "seconds": time.monotonic() - started,
+                                               "cost": client.usage.get("cost_usd", 0.0), "model": client.model})
+                    return
                 elif mode == "ask":
                     result = ask_document(client, self._doc_pages(), text, lang)
                     self._assist_done(req_id, {"ok": True, "text": result["answer"], "quotes": result["quotes"],
@@ -293,6 +305,53 @@ class ReaderApiMixin:
 
         threading.Thread(target=worker, name=f"rocktranslate-assist-{mode}", daemon=True).start()
         return {"status": "started"}
+
+    MAX_MULTI_DOCS = 8
+
+    def _multi_docs(self, extra: Dict[str, Any]):
+        """Texts for a several-documents request: the open paper (if asked) then the chosen files."""
+        if str(extra.get("task") or "") not in MULTI_TASKS:
+            raise ValueError("unknown task")
+        docs: List[Dict[str, Any]] = []
+        skipped: List[str] = []
+        seen = set()
+        active = getattr(self, "_active_pdf_path", None)
+        if extra.get("include_active") and active:
+            title = (self.get_doc_citation() or {}).get("title") or os.path.basename(active)
+            docs.append({"name": title, "pages": self._doc_pages()})
+            seen.add(os.path.normcase(os.path.abspath(active)))
+        passwords = getattr(self, "_pdf_passwords", {}) or {}
+        for path in extra.get("paths") or []:
+            path = os.path.abspath(str(path))
+            key = os.path.normcase(path)
+            if key in seen or not path.lower().endswith(".pdf") or not os.path.isfile(path):
+                continue
+            seen.add(key)
+            if len(docs) >= self.MAX_MULTI_DOCS:
+                skipped.append(os.path.basename(path))
+                continue
+            try:
+                pages = page_texts(path, passwords.get(path))
+            except Exception as e:
+                logger.warning(f"Could not read {path}: {e}")
+                pages = []
+            if any(p.strip() for p in pages):
+                docs.append({"name": os.path.splitext(os.path.basename(path))[0], "pages": pages})
+            else:
+                skipped.append(os.path.basename(path))   # scanned, protected or unreadable
+        return docs, skipped
+
+    def pick_pdfs(self) -> Dict[str, Any]:
+        """Open dialog for several PDFs (compare, synthesis, questions across papers, merge)."""
+        if not getattr(self, "_window", None) or webview is None:
+            return {"status": "error"}
+        result = self._window.create_file_dialog(
+            getattr(getattr(webview, "FileDialog", None), "OPEN", None) or webview.OPEN_DIALOG,
+            allow_multiple=True, file_types=("PDF (*.pdf)", "All files (*.*)"))
+        paths = [os.path.abspath(p) for p in (result or []) if str(p).lower().endswith(".pdf")]
+        if not paths:
+            return {"status": "cancelled", "files": []}
+        return {"status": "success", "files": [{"path": p, "name": os.path.basename(p)} for p in paths]}
 
     def clean_text(self, text: str) -> str:
         """Selection without line breaks nor end-of-line hyphenation (clean copy)."""

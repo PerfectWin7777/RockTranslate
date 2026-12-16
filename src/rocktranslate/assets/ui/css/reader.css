@@ -169,6 +169,10 @@
 .rt-md p, .rt-bubble-body p { margin: 0 0 8px; }
 .rt-md p:last-child, .rt-bubble-body p:last-child { margin-bottom: 0; }
 .rt-md ul, .rt-md ol, .rt-bubble-body ul, .rt-bubble-body ol { margin: 4px 0 8px; padding-left: 20px; }
+.rt-md-table { overflow-x: auto; margin: 4px 0 10px; }
+.rt-md-table table { border-collapse: collapse; font-size: 12px; width: 100%; }
+.rt-md-table th, .rt-md-table td { border: 1px solid var(--rt-border); padding: 4px 6px; text-align: left; vertical-align: top; }
+.rt-md-table th { background: var(--rt-surface-2, rgba(127,127,127,.08)); font-weight: 600; }
 .rt-md li, .rt-bubble-body li { margin: 2px 0; }
 .rt-md code, .rt-bubble-body code {
     font-family: "JetBrains Mono", Consolas, monospace; font-size: 0.92em; padding: 1px 4px; border-radius: 4px; background: var(--rt-surface-2);

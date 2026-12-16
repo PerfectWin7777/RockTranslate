@@ -10,7 +10,7 @@
  * The ribbon is data: RT_RIBBON below. Each item:
  *   { id, icon, k (i18n label key), big, doc (needs an open document),
  *     run(c), on(c) (checked state), off(c) (disabled), menu(c) (dropdown
- *     entries {label, run, on}), soon (planned: shown, labelled, inert) }
+ *     entries {label, run, on}), hide(c) (not shown, e.g. Windows-only) }
  * `c` is the Alpine component (menubarController + ribbon state).
  *
  * License: MIT License
@@ -33,6 +33,7 @@
         if (q) setTimeout(() => window.dispatchEvent(new CustomEvent('reader-ask-question', { detail: { q } })), 60);
         else setTimeout(() => window.dispatchEvent(new CustomEvent('reader-focus-ask')), 80);
     };
+    const openAsk = () => { const r = store('reader'); r.panelOpen = false; r.togglePanel('ask'); };
     const search = () => {
         const r = store('reader');
         r.panelOpen = false; r.togglePanel('search');
@@ -99,7 +100,9 @@
             { k: 'rb_g_extract', items: [I.jsonMd, I.tables, I.figures, I.chunks] },
             { k: 'rb_g_print', items: [{ ...I.print, big: 1 }] },
             { k: 'rb_g_system', items: [
-                { id: 'default_reader', icon: 'app-window', k: 'rb_default_reader', soon: 1 },
+                { id: 'default_reader', icon: 'app-window', k: 'rb_default_reader', run: (c) => c.makeDefaultReader(),
+                  on: (c) => c.isDefaultReader, label: (c) => c.t(c.isDefaultReader ? 'rb_default_reader_on' : 'rb_default_reader'),
+                  hide: (c) => c.win.platform !== 'windows' },
                 { id: 'quit', icon: 'log-out', k: 'rb_quit', run: (c) => c.quitApplication() }] },
         ] },
         { id: 'home', k: 'rb_tab_home', groups: [
@@ -135,7 +138,7 @@
             { k: 'rb_g_glossary', items: [I.glossary, I.tmx] },
             { k: 'rb_g_export', items: [I.exportPdf, I.sbs] },
             { k: 'rb_g_cache', items: [
-                { id: 'retranslate', icon: 'refresh-cw', k: 'rb_retranslate', soon: 1 },
+                { id: 'retranslate', icon: 'refresh-cw', k: 'rb_retranslate', doc: 1, run: (c) => c.retranslatePage(), off: running },
                 { id: 'clear_cache', icon: 'eraser', k: 'rb_clear_cache', run: (c) => c.triggerAction('clear-cache') }] },
         ] },
         { id: 'annotate', k: 'rb_tab_annotate', groups: [
@@ -148,8 +151,7 @@
                 { id: 'freetext', icon: 'type', k: 'rb_textbox', doc: 1, run: () => V().setEditor('freetext'), on: () => store('viewer').editor === 'freetext' },
                 { id: 'ink', icon: 'pen-line', k: 'rb_pen', doc: 1, run: () => V().setEditor('ink'), on: () => store('viewer').editor === 'ink' },
                 { id: 'stamp', icon: 'stamp', k: 'rb_image', doc: 1, run: () => V().setEditor('stamp'), on: () => store('viewer').editor === 'stamp' },
-                { id: 'color', icon: 'pencil', k: 'rb_color', doc: 1, menu: (c) => c.colorMenu(), swatch: () => store('viewer').color },
-                { id: 'shapes', icon: 'shapes', k: 'rb_shapes', soon: 1 }] },
+                { id: 'color', icon: 'pencil', k: 'rb_color', doc: 1, menu: (c) => c.colorMenu(), swatch: () => store('viewer').color }] },
             { k: 'rb_g_sign', items: [
                 { id: 'signature', icon: 'signature', k: 'rb_signature', big: 1, doc: 1, run: () => V().setEditor('signature'), on: () => store('viewer').editor === 'signature' },
                 { id: 'form', icon: 'clipboard-list', k: 'rb_fill_form', doc: 1, run: (c) => window.showToast(c.t('rb_form_hint'), 'info', 6000) }] },
@@ -192,12 +194,12 @@
                 { id: 'translate_sel', icon: 'languages', k: 'rb_translate_sel', doc: 1, run: sel('translate') }] },
             { k: 'rb_g_voice', items: [
                 { id: 'read_aloud', icon: 'volume-2', k: 'rb_read_aloud', doc: 1, run: (c) => c.readAloud(), on: (c) => c.speaking },
-                { id: 'dictate', icon: 'mic', k: 'rb_dictate', soon: 1 }] },
-            { k: 'rb_g_library', items: [{ id: 'multi', icon: 'library', k: 'rb_multi_docs', soon: 1 }] },
-            { k: 'rb_g_agent', items: [
-                { id: 'agent', icon: 'bot', k: 'rb_agent', soon: 1 },
-                { id: 'compare', icon: 'git-compare', k: 'rb_compare', soon: 1 },
-                { id: 'synthesis', icon: 'pen-tool', k: 'rb_synthesis', soon: 1 }] },
+                { id: 'dictate', icon: 'mic', k: 'rb_dictate', doc: 1, run: (c) => c.dictate(), on: (c) => c.recording,
+                  label: (c) => c.t(c.recording ? 'rb_dictate_stop' : (c.transcribing ? 'rd_transcribing' : 'rb_dictate')) }] },
+            { k: 'rb_g_several', items: [
+                { id: 'multi', icon: 'library', k: 'rb_multi_docs', big: 1, doc: 1, run: (c) => c.askSeveral() },
+                { id: 'compare', icon: 'git-compare', k: 'rb_compare', doc: 1, run: (c) => c.severalTask('compare') },
+                { id: 'synthesis', icon: 'pen-tool', k: 'rb_synthesis', doc: 1, run: (c) => c.severalTask('synthesis') }] },
         ] },
         { id: 'tools', k: 'rb_tab_tools', groups: [
             { k: 'rb_g_search', items: [
@@ -206,10 +208,9 @@
             { k: 'rb_g_capture', items: [I.snapshot, I.pageImg, I.tpageImg] },
             { k: 'rb_g_extract', items: [I.jsonMd, I.tables, I.figures, I.chunks] },
             { k: 'rb_g_pages', items: [
-                { id: 'extract_pages', icon: 'scissors', k: 'rb_extract_pages', soon: 1 },
-                { id: 'merge', icon: 'combine', k: 'rb_merge', soon: 1 },
+                { id: 'extract_pages', icon: 'scissors', k: 'rb_extract_pages', doc: 1, run: (c) => c.extractPages() },
+                { id: 'merge', icon: 'combine', k: 'rb_merge', run: (c) => c.mergePdfs() },
                 I.rotR] },
-            { k: 'rb_g_scans', items: [{ id: 'ocr', icon: 'scan-text', k: 'rb_ocr', soon: 1 }] },
             { k: 'rb_g_settings', items: [
                 { id: 'prefs', icon: 'settings', k: 'rb_preferences', run: ev('open-preferences', {}) },
                 { id: 'app_lang', icon: 'languages', k: 'rb_app_lang', menu: (c) => c.appLangMenu() },
@@ -220,14 +221,14 @@
         { id: 'help', k: 'rb_tab_help', groups: [
             { k: 'rb_g_learn', items: [I.shortcuts,
                 { id: 'docs', icon: 'book', k: 'rb_documentation', run: () => api().open_external_link('https://perfectwin7777.github.io/RockTranslate/') },
-                { id: 'tour', icon: 'graduation-cap', k: 'rb_tour', soon: 1 }] },
+                { id: 'tour', icon: 'graduation-cap', k: 'rb_tour', run: (c) => c.startTour() }] },
             { k: 'rb_g_community', items: [
                 { id: 'issues', icon: 'bug', k: 'rb_report_issue', run: () => api().open_external_link('https://github.com/PerfectWin7777/RockTranslate/issues') },
                 { id: 'source', icon: 'git-branch', k: 'rb_source', run: () => api().open_external_link('https://github.com/PerfectWin7777/RockTranslate') },
                 { id: 'website', icon: 'globe', k: 'rb_website', run: () => api().open_external_link('https://perfectwin7777.github.io/RockTranslate/') }] },
             { k: 'rb_g_about', items: [
                 { id: 'about', icon: 'info', k: 'rb_about', big: 1, run: (c) => c.triggerAction('show-about') },
-                { id: 'updates', icon: 'rocket', k: 'rb_updates', soon: 1 }] },
+                { id: 'updates', icon: 'rocket', k: 'rb_updates', run: (c) => c.checkUpdates() }] },
         ] },
     ];
     window.RT_RIBBON = RT_RIBBON;
@@ -236,7 +237,7 @@
     window.RT_RIBBON_COMMANDS = function (c) {
         const seen = new Set(), out = [];
         RT_RIBBON.forEach((tab) => tab.groups.forEach((g) => g.items.forEach((it) => {
-            if (seen.has(it.id) || it.soon || !it.run || (it.hide && it.hide(c))) return;
+            if (seen.has(it.id) || !it.run || (it.hide && it.hide(c))) return;
             seen.add(it.id);
             out.push({ id: 'rb-' + it.id, label: c.itemLabel(it), tab: c.t(tab.k), doc: !!it.doc, run: () => c.run(it) });
         })));
@@ -258,6 +259,9 @@
             openMenu: null,              // id of the open dropdown item
             menuPos: { left: 0, top: 0 },
             speaking: false,
+            recording: false,            // ribbon dictation (AI tab)
+            transcribing: false,
+            isDefaultReader: false,      // Windows: RockTranslate opens .pdf files
             win: { custom: false, maximized: false, platform: '', classic: false },
 
             init() {
@@ -270,7 +274,10 @@
                         if (st) Object.assign(this.win, st);
                     } catch (e) { }
                     this.syncHeight();
+                    this.refreshDefaultReader();
                 });
+                // Back from Windows' Default apps page: show the new state
+                window.addEventListener('focus', () => this.refreshDefaultReader());
                 window.addEventListener('trigger-close-all-menus', () => { this.openMenu = null; this.peek = false; });
                 window.addEventListener('keydown', (e) => {
                     if (e.key === 'Escape') { this.openMenu = null; this.peek = false; }
@@ -311,19 +318,16 @@
             itemLabel(it) { return it.label ? it.label(this) : this.t(it.k); },
             itemTitle(it) {
                 const base = this.itemLabel(it);
-                if (it.soon) return base + ' · ' + this.t('rb_soon_badge');
                 if (it.doc && !this.docOpen()) return base + ' · ' + this.t('rb_open_first');
                 return base;
             },
             isOn(it) { try { return !!(it.on && it.on(this)); } catch (e) { return false; } },
             isOff(it) {
-                if (it.soon) return false;          // planned items stay clickable: they explain themselves
                 if (it.doc && !this.docOpen()) return true;
                 try { return !!(it.off && it.off(this)); } catch (e) { return false; }
             },
             isHidden(it) { try { return !!(it.hide && it.hide(this)); } catch (e) { return false; } },
             run(it, evt) {
-                if (it.soon) { window.showToast(this.t('rb_soon_toast', { name: this.t(it.k) }), 'info', 4000); return; }
                 if (this.isOff(it)) return;
                 if (it.menu) { this.toggleMenu2(it, evt); return; }
                 this.openMenu = null; this.peek = false;
@@ -368,6 +372,184 @@
                 u.onend = u.onerror = () => { this.speaking = false; };
                 this.speaking = true;
                 window.speechSynthesis.speak(u);
+            },
+
+            // ── default PDF reader (Windows) ──
+            async refreshDefaultReader() {
+                if (this.win.platform !== 'windows' || !api() || !api().default_reader_status) return;
+                try { const st = await api().default_reader_status(); this.isDefaultReader = !!(st && st.is_default); } catch (e) { }
+            },
+            // Windows lets only the user pick the default app: this opens that page on RockTranslate
+            async makeDefaultReader() { if (api()) await api().make_default_reader(); },
+
+            // ── translation ──
+            async retranslatePage() {
+                const p = store('reader').currentPage;
+                if (!p || !api()) return;
+                await api().reset_translation_range(String(p), true);   // forgets the saved translation too
+                RT.translatePages([p - 1], true);
+            },
+
+            // ── dictation: a spoken question for the document ──
+            async dictate() {
+                if (this._rec && this._rec.state === 'recording') { this._rec.stop(); return; }
+                if (this.transcribing) return;
+                if (!navigator.mediaDevices || !window.MediaRecorder) { window.showToast(this.t('rd_mic_unavailable'), 'error', 6000); return; }
+                let stream;
+                try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+                catch (e) { window.showToast(this.t('rd_mic_unavailable'), 'error', 7000); return; }
+                const type = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/mp4']
+                    .find((x) => MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(x)) || '';
+                const chunks = [];
+                const rec = new MediaRecorder(stream, type ? { mimeType: type } : undefined);
+                this._rec = rec;
+                rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
+                rec.onstop = async () => {
+                    clearTimeout(this._recTimer);
+                    stream.getTracks().forEach((x) => x.stop());
+                    this.recording = false; this.transcribing = true;
+                    const blob = new Blob(chunks, { type: rec.mimeType || type || 'audio/webm' });
+                    const b64 = await new Promise((resolve) => {
+                        const fr = new FileReader();
+                        fr.onload = () => resolve(String(fr.result).split(',')[1] || '');
+                        fr.readAsDataURL(blob);
+                    });
+                    let res;
+                    try { res = await api().transcribe_audio(b64, blob.type); } catch (e) { res = { ok: false, error: String(e) }; }
+                    this.transcribing = false;
+                    if (!res || !res.ok) {
+                        const key = { no_transcription_provider: 'rd_mic_no_provider', too_short: 'rd_mic_too_short' }[res && res.error];
+                        window.showToast(key ? this.t(key) : this.t('rd_error', { error: (res && res.error) || '?' }), 'error', 7000);
+                        return;
+                    }
+                    openAsk();
+                    setTimeout(() => window.dispatchEvent(new CustomEvent('reader-ask-dictated', { detail: { text: res.text } })), 90);
+                };
+                rec.start();
+                this.recording = true;
+                window.showToast(this.t('rb_dictate_hint'), 'info', 4000);
+                this._recTimer = setTimeout(() => { if (rec.state === 'recording') rec.stop(); }, 60000);
+            },
+
+            // ── several documents ──
+            async askSeveral() {
+                window.showToast(this.t('rb_multi_pick'), 'info', 5000);
+                const res = await api().pick_pdfs();
+                if (!res || !res.files || !res.files.length) return;
+                openAsk();
+                setTimeout(() => window.dispatchEvent(new CustomEvent('reader-set-corpus', { detail: { files: res.files } })), 90);
+            },
+            async severalTask(task) {
+                window.showToast(this.t(task === 'compare' ? 'rb_compare_pick' : 'rb_synthesis_pick'), 'info', 5000);
+                const res = await api().pick_pdfs();
+                if (!res || !res.files || !res.files.length) return;
+                openAsk();
+                setTimeout(() => window.dispatchEvent(new CustomEvent('reader-assist-task', { detail: { task, files: res.files } })), 90);
+            },
+
+            // ── pages ──
+            async extractPages() {
+                const d = store('dialogs');
+                const app = RT.app && RT.app();
+                const msg = this.t('rb_extract_prompt', { n: (app && app.pagesCount) || '?' });
+                const raw = d && d.prompt ? await d.prompt(msg, this.t('rb_extract_pages')) : window.prompt(msg, String(store('reader').currentPage || 1));
+                if (raw == null || !String(raw).trim()) return;
+                await api().extract_pages(String(raw).trim());
+            },
+            async mergePdfs() {
+                window.showToast(this.t('rb_merge_pick'), 'info', 5000);
+                const res = await api().pick_pdfs();
+                if (!res || !res.files || !res.files.length) return;
+                const active = this.docOpen() ? store('reader').activePath : null;
+                const names = (active ? [String(active).split(/[\\/]/).pop()] : []).concat(res.files.map((f) => f.name));
+                if (names.length < 2) { window.showToast(this.t('rb_merge_need_two'), 'warning', 5000); return; }
+                const ok = await store('dialogs').confirm(this.t('rb_merge_confirm', { list: names.map((n, i) => (i + 1) + '. ' + n).join(' · ') }), this.t('rb_merge'));
+                if (!ok) return;
+                await api().merge_pdfs(res.files.map((f) => f.path), !!active);
+            },
+
+            // ── updates ──
+            async checkUpdates() {
+                window.showToast(this.t('rb_update_checking'), 'info', 2500);
+                let r = null;
+                try { r = await api().check_for_updates(); } catch (e) { r = null; }
+                if (!r || r.status === 'error') { window.showToast(this.t('rb_update_error'), 'error', 6000); return; }
+                if (r.status === 'latest') { window.showToast(this.t('rb_update_latest', { v: r.current }), 'success', 5000); return; }
+                const ok = await store('dialogs').confirm(this.t('rb_update_available', { v: r.latest, cur: r.current }), this.t('rb_updates'));
+                if (ok) api().open_external_link(r.url);
+            },
+
+            // ── guided tour ──
+            startTour() {
+                const steps = [
+                    { sel: '.rt-tb-tabs', k: 'rb_tour_1' },
+                    { sel: '.rt-tb-search', k: 'rb_tour_2' },
+                    { tab: 'home', sel: '[data-rb="tr_page"]', k: 'rb_tour_3' },
+                    { tab: 'annotate', sel: '[data-rb="highlight"]', k: 'rb_tour_4' },
+                    { tab: 'ai', sel: '[data-rb="ask"]', k: 'rb_tour_5' },
+                    { tab: 'ai', sel: '[data-rb="multi"]', k: 'rb_tour_6' },
+                    { tab: 'tools', sel: '[data-rb="merge"]', k: 'rb_tour_7' },
+                    { sel: '.rt-tb-fold', k: 'rb_tour_8' },
+                ];
+                this.endTour();
+                const wasCollapsed = this.collapsed, startTab = this.tab;
+                if (wasCollapsed) this.toggleCollapsed();
+                const hole = document.createElement('div'); hole.className = 'rt-tour-hole';
+                const pop = document.createElement('div'); pop.className = 'rt-tour-pop'; pop.setAttribute('role', 'dialog');
+                document.body.append(hole, pop);
+                let i = 0;
+                const esc = (x) => String(x).replace(/[&<>"]/g, (m) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+                const target = () => document.querySelector('#menubar-container ' + steps[i].sel);
+                const place = () => {
+                    const el = target(); if (!el) return;
+                    const r = el.getBoundingClientRect(), pad = 4;
+                    Object.assign(hole.style, { left: (r.left - pad) + 'px', top: (r.top - pad) + 'px', width: (r.width + 2 * pad) + 'px', height: (r.height + 2 * pad) + 'px' });
+                    const w = pop.offsetWidth || 320;
+                    pop.style.left = Math.max(12, Math.min(r.left, window.innerWidth - w - 12)) + 'px';
+                    pop.style.top = (r.bottom + 14) + 'px';
+                };
+                const show = () => {
+                    const st = steps[i];
+                    if (st.tab) { this.tab = st.tab; }
+                    this.$nextTick(() => {
+                        const last = i === steps.length - 1;
+                        pop.innerHTML = '<h4>' + esc(this.t(st.k + '_t')) + '</h4><p>' + esc(this.t(st.k)) + '</p>' +
+                            '<div class="rt-tour-foot"><span class="rt-tour-n">' + (i + 1) + ' / ' + steps.length + '</span>' +
+                            '<button type="button" data-tour="skip">' + esc(this.t('rb_tour_skip')) + '</button>' +
+                            (i ? '<button type="button" data-tour="prev">' + esc(this.t('rb_tour_prev')) + '</button>' : '') +
+                            '<button type="button" class="primary" data-tour="next">' + esc(this.t(last ? 'rb_tour_done' : 'rb_tour_next')) + '</button></div>';
+                        place();
+                        const nextBtn = pop.querySelector('[data-tour="next"]'); if (nextBtn) nextBtn.focus();
+                    });
+                };
+                const finish = () => {
+                    this.endTour();
+                    this.tab = startTab;
+                    if (wasCollapsed && !this.collapsed) this.toggleCollapsed();
+                };
+                pop.addEventListener('click', (e) => {
+                    const b = e.target.closest('[data-tour]'); if (!b) return;
+                    if (b.dataset.tour === 'skip') return finish();
+                    if (b.dataset.tour === 'prev') { i = Math.max(0, i - 1); return show(); }
+                    if (i >= steps.length - 1) return finish();
+                    i += 1; show();
+                });
+                const onKey = (e) => {
+                    if (e.key === 'Escape') { e.stopPropagation(); finish(); }
+                    else if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); pop.querySelector('[data-tour="next"]').click(); }
+                    else if (e.key === 'ArrowLeft') { e.preventDefault(); e.stopPropagation(); if (i) { i -= 1; show(); } }
+                };
+                window.addEventListener('keydown', onKey, true);
+                window.addEventListener('resize', place);
+                this._tour = { hole, pop, onKey, place };
+                show();
+            },
+            endTour() {
+                const t = this._tour; if (!t) return;
+                window.removeEventListener('keydown', t.onKey, true);
+                window.removeEventListener('resize', t.place);
+                t.hole.remove(); t.pop.remove();
+                this._tour = null;
             },
 
             // ── search box (title bar) ──

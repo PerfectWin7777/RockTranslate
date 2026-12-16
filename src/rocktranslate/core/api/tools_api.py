@@ -197,3 +197,209 @@ class ToolsApiMixin:
 
         threading.Thread(target=worker, name=f"rocktranslate-extract-{kind}", daemon=True).start()
         return {"status": "started"}
+
+    # ── pages: extract, merge ────────────────────────────────────────────────
+    def _open_pdf_reader(self, path: str):
+        from pypdf import PdfReader
+        reader = PdfReader(path)
+        if reader.is_encrypted:
+            password = (getattr(self, "_pdf_passwords", {}) or {}).get(os.path.abspath(path)) or ""
+            if not reader.decrypt(password):
+                raise PermissionError(os.path.basename(path))
+        return reader
+
+    def extract_pages(self, range_str: str) -> Dict[str, Any]:
+        """Copies the chosen pages of the open PDF ("3, 5-8") to a new PDF chosen in a save dialog."""
+        pdf = getattr(self, "_active_pdf_path", None)
+        if not pdf:
+            self._send_toast_i18n("toast_export_no_doc", "warning")
+            return {"status": "error"}
+        try:
+            reader = self._open_pdf_reader(pdf)
+        except PermissionError:
+            self._send_toast_i18n("rb_pdf_locked", "error", variables={"name": os.path.basename(pdf)})
+            return {"status": "error"}
+        except Exception as e:
+            self._send_toast_i18n("rd_error", "error", variables={"error": str(e)[:200]})
+            return {"status": "error"}
+        indices = self._parse_page_range(str(range_str or ""), len(reader.pages))
+        if not indices:
+            self._send_toast_i18n("enter_valid_page_range", "warning")
+            return {"status": "error"}
+        stem = os.path.splitext(os.path.basename(pdf))[0]
+        label = "".join(ch for ch in str(range_str) if ch.isdigit() or ch in ",-").replace(",", "_")[:30]
+        dest = self._save_dialog(f"{stem}_p{label or 'pages'}.pdf", ("PDF (*.pdf)", "All files (*.*)"))
+        if not dest:
+            return {"status": "cancelled"}
+        if os.path.normcase(os.path.abspath(dest)) == os.path.normcase(os.path.abspath(pdf)):
+            self._send_toast_i18n("rd_hl_export_same_file", "error")
+            return {"status": "error"}
+        try:
+            from pypdf import PdfWriter
+            writer = PdfWriter()
+            for i in indices:
+                writer.add_page(reader.pages[i])
+            with open(dest, "wb") as f:
+                writer.write(f)
+        except Exception as e:
+            logger.warning(f"Page extraction failed: {e}")
+            self._send_toast_i18n("rd_error", "error", variables={"error": str(e)[:200]})
+            return {"status": "error"}
+        self._send_toast_i18n("rb_pages_done", "success", 7000, {"n": len(indices), "path": dest})
+        return {"status": "success", "path": dest, "pages": len(indices)}
+
+    def merge_pdfs(self, paths: Any, include_active: bool = False) -> Dict[str, Any]:
+        """
+        Merges PDFs in the given order (the open PDF first when include_active)
+        into a new file chosen in a save dialog. Sources are never modified.
+        """
+        files = []
+        active = getattr(self, "_active_pdf_path", None)
+        if include_active and active:
+            files.append(os.path.abspath(active))
+        for p in paths or []:
+            p = os.path.abspath(str(p))
+            if p.lower().endswith(".pdf") and os.path.isfile(p) and \
+                    os.path.normcase(p) not in {os.path.normcase(f) for f in files}:
+                files.append(p)
+        if len(files) < 2:
+            self._send_toast_i18n("rb_merge_need_two", "warning")
+            return {"status": "error"}
+        first = os.path.splitext(os.path.basename(files[0]))[0]
+        dest = self._save_dialog(f"{first}_merged.pdf", ("PDF (*.pdf)", "All files (*.*)"))
+        if not dest:
+            return {"status": "cancelled"}
+        if os.path.normcase(os.path.abspath(dest)) in {os.path.normcase(f) for f in files}:
+            self._send_toast_i18n("rd_hl_export_same_file", "error")
+            return {"status": "error"}
+        pages = 0
+        try:
+            from pypdf import PdfWriter
+            writer = PdfWriter()
+            for path in files:
+                reader = self._open_pdf_reader(path)
+                writer.append(reader)
+                pages += len(reader.pages)
+            with open(dest, "wb") as f:
+                writer.write(f)
+        except PermissionError as e:
+            self._send_toast_i18n("rb_pdf_locked", "error", variables={"name": str(e)})
+            return {"status": "error"}
+        except Exception as e:
+            logger.warning(f"Merge failed: {e}")
+            self._send_toast_i18n("rd_error", "error", variables={"error": str(e)[:200]})
+            return {"status": "error"}
+        self._send_toast_i18n("rb_merge_done", "success", 7000, {"n": len(files), "pages": pages, "path": dest})
+        return {"status": "success", "path": dest, "files": len(files), "pages": pages}
+
+    # ── default PDF reader (Windows) ─────────────────────────────────────────
+    def _launch_command(self) -> Optional[str]:
+        """Command line that opens a PDF in this RockTranslate (installer, PyInstaller or pip)."""
+        import shutil
+        import sys
+        if getattr(sys, "frozen", False):
+            return f'"{sys.executable}" "%1"'
+        script = shutil.which("rocktranslate-gui")
+        if script:
+            return f'"{script}" "%1"'
+        pythonw = os.path.join(os.path.dirname(sys.executable), "pythonw.exe")
+        exe = pythonw if os.path.isfile(pythonw) else sys.executable
+        return f'"{exe}" -m rocktranslate.web_gui "%1"'
+
+    def default_reader_status(self) -> Dict[str, Any]:
+        """{supported, is_default}: only Windows lets the user pick the default app from here."""
+        if os.name != "nt":
+            return {"supported": False, "is_default": False}
+        prog_id = ""
+        try:
+            import winreg
+            base = r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts\.pdf"
+            for sub in ("UserChoiceLatest", "UserChoice"):
+                try:
+                    with winreg.OpenKey(winreg.HKEY_CURRENT_USER, base + "\\" + sub) as key:
+                        prog_id = str(winreg.QueryValueEx(key, "ProgId")[0] or "")
+                        break
+                except OSError:
+                    continue
+        except Exception as e:
+            logger.debug(f"Default PDF app unknown: {e}")
+        low = prog_id.lower()
+        return {"supported": True, "is_default": low == "rocktranslate.pdf" or "rocktranslate" in low}
+
+    def make_default_reader(self) -> Dict[str, Any]:
+        """
+        Windows only lets the user choose the default PDF app. This registers
+        RockTranslate for .pdf for this user (as the installer does, when it is
+        missing: pip installs) and opens Settings > Default apps on its page.
+        """
+        if os.name != "nt":
+            return {"status": "unsupported"}
+        try:
+            import winreg
+            cu = winreg.HKEY_CURRENT_USER
+
+            def missing(path: str) -> bool:
+                try:
+                    with winreg.OpenKey(cu, path) as key:
+                        value = str(winreg.QueryValueEx(key, "")[0] or "")
+                    exe = value.split('"')[1] if value.startswith('"') else value.split(" ")[0]
+                    return not os.path.isfile(exe)
+                except (OSError, IndexError):
+                    return True
+
+            def put(path: str, name: str, value: str) -> None:
+                with winreg.CreateKey(cu, path) as key:
+                    winreg.SetValueEx(key, name, 0, winreg.REG_SZ, value)
+
+            command_key = r"Software\Classes\RockTranslate.PDF\shell\open\command"
+            if missing(command_key):
+                command = self._launch_command()
+                put(r"Software\Classes\RockTranslate.PDF", "", "PDF - RockTranslate")
+                put(command_key, "", command)
+                put(r"Software\Classes\.pdf\OpenWithProgids", "RockTranslate.PDF", "")
+            caps = r"Software\RockTranslate\Capabilities"
+            put(caps, "ApplicationName", "RockTranslate")
+            put(caps, "ApplicationDescription", "PDF reader with translation and AI")
+            put(caps + r"\FileAssociations", ".pdf", "RockTranslate.PDF")
+            put(r"Software\RegisteredApplications", "RockTranslate", caps)
+            try:
+                import ctypes
+                # SHCNE_ASSOCCHANGED: Explorer reloads the associations
+                ctypes.windll.shell32.SHChangeNotify(0x08000000, 0, None, None)
+            except Exception:
+                pass
+            os.startfile("ms-settings:defaultapps?registeredAppUser=RockTranslate")  # type: ignore[attr-defined]
+        except Exception as e:
+            logger.warning(f"Default reader setup failed: {e}")
+            self._send_toast_i18n("rd_error", "error", variables={"error": str(e)[:200]})
+            return {"status": "error"}
+        self._send_toast_i18n("rb_default_reader_hint", "info", 9000)
+        return {"status": "opened"}
+
+    # ── updates ──────────────────────────────────────────────────────────────
+    RELEASES_API = "https://api.github.com/repos/PerfectWin7777/RockTranslate/releases/latest"
+    RELEASES_PAGE = "https://github.com/PerfectWin7777/RockTranslate/releases/"
+
+    @staticmethod
+    def _version_tuple(text: str):
+        import re
+        return tuple(int(n) for n in re.findall(r"\d+", str(text or ""))[:4]) or (0,)
+
+    def check_for_updates(self) -> Dict[str, Any]:
+        """Latest GitHub release vs this version: {status: latest|available|error, current, latest, url}."""
+        import urllib.request
+        from ... import __version__
+        try:
+            request = urllib.request.Request(self.RELEASES_API, headers={
+                "Accept": "application/vnd.github+json", "User-Agent": f"RockTranslate/{__version__}"})
+            with urllib.request.urlopen(request, timeout=10) as response:
+                data = json.loads(response.read().decode("utf-8"))
+        except Exception as e:
+            logger.info(f"Update check failed: {e}")
+            return {"status": "error", "current": __version__, "error": str(e)[:200]}
+        latest = str(data.get("tag_name") or "").lstrip("vV")
+        url = str(data.get("html_url") or "")
+        if not url.startswith(self.RELEASES_PAGE):
+            url = self.RELEASES_PAGE + "latest"
+        newer = self._version_tuple(latest) > self._version_tuple(__version__)
+        return {"status": "available" if newer else "latest", "current": __version__, "latest": latest, "url": url}

@@ -59,6 +59,11 @@ Root: HKA; Subkey: "Software\Classes\RockTranslate.PDF\shell\open\command"; Valu
 Root: HKA; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "RockTranslate.PDF"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\SupportedTypes"; ValueType: string; ValueName: ".pdf"; ValueData: ""; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\Applications\{#MyAppExeName}\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#MyAppExeName}"" ""%1"""
+; Always: listed in Settings > Default apps (the ribbon's "Default PDF reader" opens that page)
+Root: HKA; Subkey: "Software\RockTranslate\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "{#MyAppName}"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\RockTranslate\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "PDF reader with translation and AI"
+Root: HKA; Subkey: "Software\RockTranslate\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pdf"; ValueData: "RockTranslate.PDF"
+Root: HKA; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "{#MyAppName}"; ValueData: "Software\RockTranslate\Capabilities"; Flags: uninsdeletevalue
 ; Task "pdfdefault": registers RockTranslate as the .pdf handler of this user
 Root: HKA; Subkey: "Software\Classes\.pdf"; ValueType: string; ValueName: ""; ValueData: "RockTranslate.PDF"; Flags: uninsdeletevalue; Tasks: pdfdefault
 

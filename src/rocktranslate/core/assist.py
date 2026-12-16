@@ -381,6 +381,67 @@ def ask_document(client: LLMClient, pages: List[str], question: str,
     return {"answer": answer, "quotes": quotes}
 
 
+# ── Several documents (compare, synthesis, questions across papers) ─────────
+
+MULTI_TASKS = ("compare", "synthesis", "ask")
+# Total text sent for all the documents together (each gets an equal share)
+MAX_MULTI_CHARS = 360_000
+
+
+def _document_block(index: int, name: str, pages: List[str], budget: int) -> str:
+    parts, size = [], 0
+    for i, page in enumerate(pages):
+        chunk = f"[doc {index} - page {i + 1}]\n{page.strip()}"
+        if size + len(chunk) > budget:
+            remaining = budget - size
+            if remaining > 500:
+                parts.append(chunk[:remaining] + " [...]")
+            parts.append(f"[doc {index}: text cut after page {i + 1} of {len(pages)}]")
+            break
+        parts.append(chunk)
+        size += len(chunk)
+    return f"=== DOCUMENT {index}: {name} ===\n" + "\n\n".join(parts)
+
+
+def multi_documents(client: LLMClient, docs: List[Dict[str, Any]], task: str, question: str = "",
+                    lang: Optional[str] = None, on_delta: Optional[Delta] = None) -> str:
+    """
+    Works across several papers. docs: [{"name", "pages"}]. task:
+      compare   -> what each paper does, where they agree and differ (table + text)
+      synthesis -> one structured synthesis of all the papers (literature-review style)
+      ask       -> answers `question` from all the papers, naming the paper and page
+    Every claim names its document as [D1 p. 3]. Streams with on_delta.
+    """
+    if task not in MULTI_TASKS:
+        raise ValueError(f"unknown task {task}")
+    docs = [d for d in docs if any((p or "").strip() for p in d.get("pages") or [])]
+    if not docs:
+        raise ValueError("no readable text in these documents")
+    lang = lang or client.target_lang
+    share = MAX_MULTI_CHARS // len(docs)
+    corpus = "\n\n".join(_document_block(i + 1, d.get("name") or f"Document {i + 1}", d["pages"], share)
+                          for i, d in enumerate(docs))
+    cite = ("Cite the source of every claim as [D1 p. 3] (document number, page). Use ONLY what the documents say; "
+            "when they do not cover a point, say so. Markdown, no preamble.")
+    if task == "compare":
+        system = (f"You compare scientific or technical documents, in {lang}. Start with a short Markdown table, "
+                  "one column per document, rows: goal or question, method or data, main results (with numbers), "
+                  "limits. Then 'Agreements', 'Differences' and 'What to keep in mind' as short bullet lists. " + cite)
+        user = corpus + f"\n\n(Compare these {len(docs)} documents. Answer in {lang}.)"
+    elif task == "synthesis":
+        system = (f"You write a synthesis of several documents, in {lang}, the way a literature review does: "
+                  "a two or three sentence overview, then sections by theme (not by document) that combine what "
+                  "the documents say, where they agree or disagree, and the open questions. " + cite)
+        user = corpus + f"\n\n(Write the synthesis of these {len(docs)} documents. Answer in {lang}.)"
+    else:
+        if not (question or "").strip():
+            raise ValueError("empty question")
+        system = (f"You answer questions from the documents below, in {lang}. Say which document supports each point "
+                  "and where they disagree. " + cite)
+        user = corpus + f"\n\nQUESTION\n{question.strip()}\n\n(Answer in {lang}.)"
+    return chat(client, system, user, on_delta=on_delta, max_tokens=3000, temperature=0.2)
+
+
 def _normalize(text: str) -> str:
     """Comparison form: letters and digits only, lowercase (layout-proof)."""
     return re.sub(r"[^0-9a-z]+", "", clean_selection(text).lower())

@@ -51,12 +51,25 @@
             .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
             .replace(/(^|[\s(])\*([^*\s][^*]*)\*(?=[\s).,;:!?]|$)/g, '$1<em>$2</em>');
         const lines = RT.esc(String(text || '')).replace(/\r/g, '').split('\n');
-        const out = []; let list = null; let para = [];
+        const out = []; let list = null; let para = []; let table = null;
+        // Markdown tables (several-documents comparison): header row, |---| line, rows
+        const cells = (l) => l.replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim());
+        const flushTable = () => {
+            if (!table) return;
+            const sep = table.findIndex((l) => /^\|?\s*:?-{2,}/.test(l) && /^[|\s:-]+$/.test(l));
+            const head = sep === 1 ? cells(table[0]) : null;
+            const body = table.filter((_, i) => i !== sep && !(head && i === 0)).map(cells);
+            out.push('<div class="rt-md-table"><table>' + (head ? '<thead><tr>' + head.map((c) => '<th>' + inline(c) + '</th>').join('') + '</tr></thead>' : '') +
+                '<tbody>' + body.map((r) => '<tr>' + r.map((c) => '<td>' + inline(c) + '</td>').join('') + '</tr>').join('') + '</tbody></table></div>');
+            table = null;
+        };
         const flushPara = () => { if (para.length) { out.push('<p>' + inline(para.join('<br>')) + '</p>'); para = []; } };
         const flushList = () => { if (list) { out.push(`<${list.tag}${list.tag === 'ol' ? ' class="rt-keep"' : ''}>` + list.items.map((i) => '<li>' + inline(i) + '</li>').join('') + `</${list.tag}>`); list = null; } };
         lines.forEach((raw) => {
             const line = raw.trim();
             let m;
+            if (/^\|.*\|$/.test(line)) { flushPara(); flushList(); (table = table || []).push(line); return; }
+            flushTable();
             if (!line) { flushPara(); flushList(); return; }
             if ((m = /^(#{1,4})\s+(.*)$/.exec(line))) { flushPara(); flushList(); out.push(`<h${Math.min(6, m[1].length + 3)}>${inline(m[2])}</h${Math.min(6, m[1].length + 3)}>`); return; }
             if ((m = /^[-*•]\s+(.*)$/.exec(line))) {
@@ -73,7 +86,7 @@
             if (list && /^\s{2,}/.test(raw)) { list.items[list.items.length - 1] += ' ' + line; return; }
             flushList(); para.push(line);
         });
-        flushPara(); flushList();
+        flushTable(); flushPara(); flushList();
         return out.join('');
     };
 

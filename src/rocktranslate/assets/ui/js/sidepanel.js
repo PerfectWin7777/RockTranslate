@@ -122,6 +122,7 @@ function sidePanel() {
         toc: [], tocAuto: false, tocLoading: false, summaries: {}, collapsed: {},
         q: '', results: [], searching: false, searched: false,
         question: '', thread: [], asking: false,
+        corpus: [],                     // other PDFs the questions also cover (AI tab, "Several documents")
         glossary: [], glossUse: true, glossBusy: false, glossDirty: false,
 
         init() {
@@ -137,6 +138,22 @@ function sidePanel() {
                 this.question = q;
                 this.$nextTick(() => this.ask());
             });
+            // Dictated question (AI tab): put in the box, to read before sending
+            window.addEventListener('reader-ask-dictated', (e) => {
+                const text = e.detail && String(e.detail.text || '').trim();
+                if (!text) return;
+                this.question = (this.question ? this.question.trimEnd() + ' ' : '') + text;
+                this.$nextTick(() => this.$refs.ask && this.$refs.ask.focus());
+            });
+            window.addEventListener('reader-set-corpus', (e) => {
+                this.corpus = (e.detail && e.detail.files) || [];
+                this.$nextTick(() => this.$refs.ask && this.$refs.ask.focus());
+            });
+            // Compare / synthesis with other PDFs (AI tab)
+            window.addEventListener('reader-assist-task', (e) => {
+                const d = e.detail || {};
+                if (d.task && (d.files || []).length) this.runSeveral(d.task, d.files);
+            });
             const app = RT.app();
             if (app && app.pdfDocument) load();
         },
@@ -144,7 +161,7 @@ function sidePanel() {
         t(key, vars) { return Alpine.store('i18n').translate(key, vars || {}); },
 
         async load() {
-            this.toc = []; this.summaries = {}; this.collapsed = {}; this.results = []; this.thread = []; this.searched = false;
+            this.toc = []; this.summaries = {}; this.collapsed = {}; this.results = []; this.thread = []; this.searched = false; this.corpus = [];
             this.loadGlossary();
             this.tocLoading = true;
             try {
@@ -225,9 +242,37 @@ function sidePanel() {
         openResult(r) { RT.showPassage(r.page, r.side === 'original' ? this.q : r.original); },
 
         // ── Ask the paper ──
+        // Answers across the open paper and other PDFs, streamed in the thread
+        runSeveral(task, files, question) {
+            if (this.asking) return;
+            const names = files.map((f) => f.name).join(', ');
+            const label = question || this.t(task === 'compare' ? 'rb_compare_q' : 'rb_synthesis_q', { names });
+            const entry = { q: label, a: '', quotes: [], loading: true, cost: 0, task, files };
+            this.thread = this.thread.concat([entry]);
+            const index = this.thread.length - 1;
+            const patch = (fields) => { this.thread = this.thread.map((x, k) => (k === index ? { ...x, ...fields } : x)); };
+            const scroll = () => this.$nextTick(() => { const box = this.$refs.thread; if (box) box.scrollTop = box.scrollHeight; });
+            this.asking = true;
+            RT.assist('multi', question || label, (piece) => {
+                patch({ a: this.thread[index].a + piece, loading: false }); scroll();
+            }, (res) => {
+                const err = res.error === 'need_documents' ? this.t('rb_several_unreadable') : this.t('rd_error', { error: res.error || '?' });
+                let a = res.ok ? (res.text || this.thread[index].a) : err;
+                if ((res.skipped || []).length) a += '\n\n*' + this.t('rb_several_skipped', { names: res.skipped.join(', ') }) + '*';
+                patch({ a, loading: false, cost: res.cost || 0 });
+                this.asking = false; scroll();
+            }, { task: question ? 'ask' : task, paths: files.map((f) => f.path), include_active: true });
+            scroll();
+        },
+        regenerate(e) {
+            if (e.task) { this.runSeveral(e.task, e.files, e.task === 'ask' ? e.q : ''); return; }
+            this.question = e.q; this.ask();
+        },
+
         ask() {
             const q = this.question.trim();
             if (!q || this.asking) return;
+            if (this.corpus.length) { this.question = ''; this.runSeveral('ask', this.corpus, q); return; }
             const entry = { q, a: '', quotes: [], loading: true, cost: 0 };
             this.thread = this.thread.concat([entry]);
             const index = this.thread.length - 1;
