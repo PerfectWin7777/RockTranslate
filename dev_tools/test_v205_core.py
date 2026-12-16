@@ -750,3 +750,60 @@ def test_open_with_unsaved_annotations_asks_first(monkeypatch):
             break
         time.sleep(0.01)
     assert started == ["/tmp/other.pdf"]
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Parallel pdf2htmlEX conversion: page ranges and their merge
+# ─────────────────────────────────────────────────────────────────────────────
+
+def _range_html(css, pages):
+    return ('<!DOCTYPE html><html><head>'
+            '<style type="text/css">/* Base CSS for pdf2htmlEX */.pf{position:relative;}</style>'
+            '<style type="text/css">/* Fancy styles for pdf2htmlEX */#sidebar{left:0;}</style>'
+            '<style type="text/css">' + css + '</style></head><body>'
+            '<div id="page-container">' + pages + '</div>\n<div class="loading-indicator"></div>'
+            '</body></html>')
+
+
+def test_plan_ranges_balanced_and_contiguous():
+    from rocktranslate.core.parallel_conversion import plan_ranges
+    assert plan_ranges(1, 25, 4) == [(1, 7), (8, 13), (14, 19), (20, 25)]
+    assert plan_ranges(3, 10, 4) == [(3, 6), (7, 10)]
+    assert plan_ranges(1, 5, 4) == [(1, 5)]
+
+
+def test_merge_range_outputs_keeps_meaning_of_classes():
+    from rocktranslate.core.parallel_conversion import merge_range_outputs
+    first = _range_html(
+        '\n.fc0{color:rgb(51,51,51);}\n.fc1{color:rgb(0,166,252);}\n.x0{left:10.000000px;}\n'
+        '@font-face{font-family:ff1;src:url(data:A)format("woff");}'
+        '.ff1{font-family:ff1;line-height:1.0;}\n',
+        '<div id="pf1" class="pf"><div class="t x0 ff1 fc0">One <span class="fc1">blue</span></div></div>')
+    second = _range_html(
+        # fc0 is blue in this range, fc1 the base grey: the merge must not swap them
+        '\n.fc0{color:rgb(0,166,252);}\n.fc1{color:rgb(51,51,51);}\n.fc2{color:rgb(1,2,3);}\n'
+        '.x0{left:20.000000px;}\n'
+        '@font-face{font-family:ff1;src:url(data:B)format("woff");}'
+        '.ff1{font-family:ff1;line-height:1.0;}\n',
+        '<div id="pf2" class="pf"><div class="t x0 ff1 fc1">Two <span class="fc0">blue</span>'
+        ' <span class="fc2">new</span></div></div>')
+    merged = merge_range_outputs([first, second])
+
+    assert merged.count('<div id="page-container">') == 1
+    page2 = merged[merged.index('id="pf2"'):]
+    # Same colours keep the first range's names (fc0 = base text colour)
+    assert '<div class="t x1 ff0 fc0">Two <span class="fc1">blue</span>' in page2
+    # A new colour gets a digits-only name, defined once
+    assert '<span class="fc2">new</span>' in page2
+    assert merged.count('.fc2{color:rgb(1,2,3);}') == 1
+    # A different value gets a fresh name, the first range's rules are untouched
+    assert '.x0{left:10.000000px;}' in merged and '.x1{left:20.000000px;}' in merged
+    assert '@font-face{font-family:ff0;src:url(data:B)' in merged and '.ff0{font-family:ff0;' in merged
+    assert merged.count('.fc0{') == 1 and merged.count('.fc1{') == 1
+    assert '<div id="pf1" class="pf"><div class="t x0 ff1 fc0">One' in merged
+
+
+def test_merge_range_outputs_rejects_unknown_layout():
+    from rocktranslate.core.parallel_conversion import merge_range_outputs
+    with pytest.raises(ValueError):
+        merge_range_outputs(["<html><body>no pdf2htmlEX here</body></html>"])

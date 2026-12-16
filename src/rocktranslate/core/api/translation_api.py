@@ -26,6 +26,7 @@ from loguru import logger
 
 import webview
 from ..html_transformer import convert_pdf_to_html, instrument_html, PIPELINE_VERSION, LAST_CONVERSION_ERROR
+from ..parallel_conversion import convert_pdf_to_html_parallel
 from ..config_manager import config_db
 from ..constants import DEFAULT_ASSETS_DIR, DEFAULT_PROVIDERS, DEFAULT_PARALLEL_REQUESTS
 from ..chunker import build_batches, reference_segment_ids, should_translate
@@ -451,7 +452,9 @@ class TranslationApiMixin:
         stop = cancelled or (lambda: self._stop_translation)
         raw_html_path = None
         for attempt in range(1, 4):
-            raw_html_path = convert_pdf_to_html(
+            # Page ranges converted in parallel (one pdf2htmlEX per core, up
+            # to 4), then merged; falls back to one process by itself.
+            raw_html_path = convert_pdf_to_html_parallel(
                 pdf_path, assets_dir, on_progress=on_pdf_progress,
                 output_dir=cache_dir, check_cancelled=stop,
                 user_password=self._pdf_passwords.get(os.path.abspath(pdf_path)),

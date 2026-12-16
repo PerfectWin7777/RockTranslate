@@ -24,6 +24,7 @@ from .chunker import Batch, build_batches, reference_segment_ids, should_transla
 from .constants import DEFAULT_ASSETS_DIR, DEFAULT_PARALLEL_REQUESTS
 from .html_transformer import LAST_CONVERSION_ERROR, convert_pdf_to_html, instrument_html
 from .llm_client import LLMClient
+from .parallel_conversion import convert_pdf_to_html_parallel
 from .renderer import apply_translations_offline, print_html_with_fallback, resolve_pdf_renderer
 
 
@@ -313,8 +314,8 @@ def extract_document(input_pdf: str, pages: Optional[str] = None, user_password:
     page_list, first_page, last_page = _resolve_pages(input_pdf, pages)
     span = f"p{first_page}-{last_page}" if first_page is not None else "all"
     with _work_dir(input_pdf, span) as work_dir:
-        raw_html = convert_pdf_to_html(input_pdf, assets_dir, output_dir=work_dir, first_page=first_page,
-                                       last_page=last_page, user_password=user_password)
+        raw_html = convert_pdf_to_html_parallel(input_pdf, assets_dir, output_dir=work_dir, first_page=first_page,
+                                                last_page=last_page, user_password=user_password)
         if not raw_html:
             raise RuntimeError("pdf2htmlEX conversion failed: "
                                + (LAST_CONVERSION_ERROR.get("message") or "unknown error"))
@@ -394,7 +395,7 @@ def translate_pdf(
     with _work_dir(input_pdf, span) as work_dir:
 
         logger.info("Step 1/5: layout extraction (pdf2htmlEX)...")
-        raw_html = convert_pdf_to_html(
+        raw_html = convert_pdf_to_html_parallel(
             input_pdf, assets_dir, output_dir=work_dir,
             first_page=first_page, last_page=last_page, user_password=user_password,
         )
