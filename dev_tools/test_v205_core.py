@@ -857,3 +857,78 @@ def test_nested_math_spans_keep_their_own_font_and_spacing(tmp_path):
     number = re.search(r'<span class="([^"]*)">\(2\)</span>', html).group(1).split()
     assert "ff2" in paren and "ffa" not in paren
     assert "ls0" in number and "ls5" not in number and "ff2" not in number
+
+
+def _scan_pdf(path):
+    """A one-page PDF holding only a picture (a scan with no text)."""
+    from pypdf import PdfWriter
+    from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject, NumberObject
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=595, height=842)
+    image = DecodedStreamObject()
+    image.set_data(bytes([200, 40, 200, 40]))
+    image.update({NameObject("/Type"): NameObject("/XObject"), NameObject("/Subtype"): NameObject("/Image"),
+                  NameObject("/Width"): NumberObject(2), NameObject("/Height"): NumberObject(2),
+                  NameObject("/ColorSpace"): NameObject("/DeviceGray"),
+                  NameObject("/BitsPerComponent"): NumberObject(8)})
+    page[NameObject("/Resources")] = DictionaryObject({NameObject("/XObject"): DictionaryObject(
+        {NameObject("/Im0"): writer._add_object(image)})})
+    content = DecodedStreamObject()
+    content.set_data(b"q 595 0 0 842 0 0 cm /Im0 Do Q")
+    page.replace_contents(content)
+    with open(path, "wb") as f:
+        writer.write(f)
+
+
+def test_ocr_glyphless_font_is_a_valid_truetype():
+    import struct
+    from rocktranslate.core.ocr import glyphless_font, MAX_GLYPHS
+    for count in (2, 300, 0x9FA6, 10 ** 6):
+        font = glyphless_font(count)
+        assert struct.unpack(">L", font[:4])[0] == 0x00010000
+        tables = {font[12 + 16 * i:16 + 16 * i]: struct.unpack(">LL", font[20 + 16 * i:28 + 16 * i])
+                  for i in range(struct.unpack(">H", font[4:6])[0])}
+        offset, _ = tables[b"maxp"]
+        assert struct.unpack(">H", font[offset + 4:offset + 6])[0] == min(count, MAX_GLYPHS)
+        padded = font + b"\0" * (-len(font) % 4)
+        assert sum(struct.unpack(f">{len(padded) // 4}L", padded)) & 0xFFFFFFFF == 0xB1B0AFBA
+
+
+def test_ocr_text_layer_makes_a_scan_searchable(tmp_path):
+    from pypdf import PdfReader
+    from rocktranslate.core.ocr import add_text_layer, lines_from_json, pages_without_text
+    scan, out = str(tmp_path / "scan.pdf"), str(tmp_path / "scan_ocr.pdf")
+    _scan_pdf(scan)
+    assert pages_without_text(scan) == [0]
+    lines = lines_from_json([
+        {"text": "Abstract of the scanned article", "box": [0.1, 0.08, 0.5, 0.02]},
+        {"text": "第二行 Ελληνικά, résumé �", "box": [0.1, 0.12, 0.6, 0.02]},
+        {"text": "", "box": [0.1, 0.2, 0.3, 0.02]},            # empty: dropped
+        {"text": "no box"},                                   # malformed: dropped
+        {"text": "clamped", "box": [0.9, 0.95, 0.5, 0.5]},
+    ])
+    assert len(lines) == 3 and lines[1]["text"].endswith("?") and lines[2]["box"][2] <= 0.1 + 1e-9
+    assert add_text_layer(scan, out, {0: lines, 7: lines}) == 3
+    text = PdfReader(out).pages[0].extract_text()
+    assert "Abstract of the scanned article" in text and "Ελληνικά" in text and "第二行" in text
+    assert pages_without_text(out) == []
+    assert pages_without_text(scan) == [0]                    # the source is never touched
+
+
+def test_ocr_lines_are_masked_once_translated(tmp_path):
+    from rocktranslate.core.html_transformer import instrument_html
+    raw = tmp_path / "scan.html"
+    raw.write_text(
+        '<html><head><style>.ff1{font-family:a}.fs0{font-size:40px}.fc0{color:transparent;}'
+        '.fc1{color:rgb(0,0,0);}.m0{transform:matrix(0.25,0,0,0.25,0,0)}</style></head><body>'
+        '<div id="page-container"><div class="pf w0 h0" id="pf1" data-page-no="1"><div class="pc pc1 w0 h0">'
+        '<div class="t m0 x1 h2 y1 ff1 fs0 fc0 sc0 ls0 ws0">A line read from the scanned picture.</div>'
+        '<div class="t m0 x1 h2 y2 ff1 fs0 fc1 sc0 ls0 ws0">A line of real text on the same page.</div>'
+        '</div></div></div></body></html>', encoding="utf-8")
+    out = tmp_path / "out.html"
+    instrument_html(str(raw), str(out))
+    html = out.read_text(encoding="utf-8")
+    assert len(re.findall(r'data-ocr="1"', html)) == 1
+    assert re.search(r'<div[^>]*data-ocr="1"[^>]*>A line read', html) or \
+        re.search(r'<div[^>]*data-ocr="1"[^>]*>.*?scanned picture', html, re.S)
+    assert "function rtMaskScan" in html and ".rt-scan-mask" in html

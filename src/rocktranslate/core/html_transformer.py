@@ -472,6 +472,20 @@ def parse_color_classes(soup: BeautifulSoup) -> Dict[str, str]:
     return color_map
 
 
+def parse_hidden_color_classes(soup: BeautifulSoup) -> Set[str]:
+    """Font color classes drawn invisible (`.fc0{color:transparent;}`).
+
+    pdf2htmlEX gives them to text painted with render mode 3: the hidden text
+    layer that OCR tools (and RockTranslate's own OCR) put over a scanned page.
+    The words the reader sees are pixels of the page image under that layer.
+    """
+    hidden: Set[str] = set()
+    pattern = re.compile(r'\.(fc\w+)\s*\{[^}]*?color\s*:\s*transparent')
+    for style_tag in soup.find_all("style"):
+        hidden.update(m.group(1) for m in pattern.finditer(style_tag.get_text()))
+    return hidden
+
+
 def parse_position_classes(soup: BeautifulSoup) -> Tuple[Dict[str, float], Dict[str, float]]:
     """
     Parses unscaled CSS coordinates from style tags to understand visual layout.
@@ -496,7 +510,7 @@ _MAPSTO_RE = re.compile(r"(?<![0-9])7\s?→")
 
 # Bump whenever instrument_html output changes: cached workspaces built by an
 # older pipeline are then re-instrumented from the cached raw HTML.
-PIPELINE_VERSION = 42
+PIPELINE_VERSION = 43
 
 
 def parse_font_sizes(soup: BeautifulSoup) -> Dict[str, float]:
@@ -1066,6 +1080,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
     rotated_classes = parse_rotated_matrix_classes(soup)
     spacer_map: Dict[str, float] = parse_spacer_widths(soup)
     color_map:  Dict[str, str] = parse_color_classes(soup)
+    hidden_colors: Set[str] = parse_hidden_color_classes(soup)
     x_map, y_map = parse_position_classes(soup)
 
     # Exact rendered geometry of every line (None -> estimate-based fallback)
@@ -1138,6 +1153,11 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             if line_rot:
                 sx_orig, sy_orig = line_rot[0], line_rot[1]
                 div_t["data-rot"] = ",".join(f"{v:.6f}" for v in line_rot[2:])
+
+            # Hidden OCR text over a scan: once translated, the page script
+            # paints the new words visibly over a mask hiding the scanned ones.
+            if hidden_colors & set(classes):
+                div_t["data-ocr"] = "1"
 
             children = list(div_t.contents)
 
@@ -1547,6 +1567,19 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             white-space: nowrap !important;
         }
 
+        /* Scanned page: blank box over the scanned words of a translated line,
+           drawn under the line, which then shows its new text as ink. */
+        .rt-scan-mask {
+            position: absolute;
+            background: #ffffff;
+            pointer-events: none;
+        }
+        /* The hidden OCR font has empty glyphs: the new text needs a real one. */
+        div.t[data-masked], div.t[data-masked] span {
+            color: #111111 !important;
+            font-family: "Times New Roman", "Liberation Serif", "Nimbus Roman", "DejaVu Serif", serif !important;
+        }
+
         /* pdf2htmlEX writes some word spaces as <span class="_"> </span>: nowrap would
            collapse that lone blank (inline-block) and glue words ("KaimingHe"). */
         div.t span._ {
@@ -1670,6 +1703,42 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             var pleft = parseFloat(divT.getAttribute('data-orig-pleft'));
             return { left: pleft, right: pleft + sw * sxo, sw: sw, offsetLeft: parseFloat(divT.getAttribute('data-orig-left')),
                      sx: sxo, sy: parseFloat(divT.getAttribute('data-sy-orig')) };
+        }
+
+        // Scanned page (hidden OCR text, data-ocr): the words the reader sees
+        // are pixels of the page image. Before a line gets its translation, a
+        // blank box is laid over its ORIGINAL extent (measured once, before any
+        // change) and the line becomes visible ink. The box spans the line from
+        // just above its cap height to below its descenders, in em of the line.
+        function rtMaskScan(divT) {
+            if (!divT || !divT.hasAttribute('data-ocr') || divT.hasAttribute('data-masked')) return;
+            if (divT.hasAttribute('data-rot')) return;
+            var cb = divT.offsetParent;
+            if (!cb) return;
+            var cbr = cb.getBoundingClientRect();
+            var k = (cb.offsetWidth && cbr.width) ? cbr.width / cb.offsetWidth : 1;
+            var r = divT.getBoundingClientRect();
+            if (!r.width || !r.height) return;
+            var span = divT.querySelector('span[data-trans-id]');
+            var sy = parseFloat((span && span.getAttribute('data-sy')) || '0');
+            if (!sy) { try { sy = new DOMMatrix(getComputedStyle(divT).transform).d; } catch (e) { sy = 1; } }
+            var em = (parseFloat(getComputedStyle(divT).fontSize) || 0) * Math.abs(sy || 1);
+            if (!em) em = r.height / k;
+            var left = (r.left - cbr.left) / k - cb.clientLeft;
+            var base = (r.bottom - cbr.top) / k - cb.clientTop;
+            // In percent of the page box: pdf2htmlEX prints pages with other
+            // units than the screen (its @media print rules), px would drift.
+            var W = cb.clientWidth, H = cb.clientHeight;
+            if (!W || !H) return;
+            var pct = function (v, d) { return (100 * v / d) + '%'; };
+            var m = document.createElement('div');
+            m.className = 'rt-scan-mask';
+            m.style.left = pct(left - 0.12 * em, W);
+            m.style.top = pct(base - 1.06 * em, H);
+            m.style.width = pct(r.width / k + 0.36 * em, W);
+            m.style.height = pct(1.42 * em, H);
+            divT.parentNode.insertBefore(m, divT);
+            divT.setAttribute('data-masked', '1');
         }
 
         // Text column of a page (single-column layouts only): the extent of its
@@ -1889,6 +1958,9 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 sxs.push(g.sx);
                 return g;
             });
+            // Scanned page: geometry above was read in the source font, the
+            // masked lines now switch to a real one (see rtMaskScan).
+            all.forEach(function (s) { rtMaskScan(s.closest('div.t')); });
             var sorted = sxs.slice().sort(function (a, b) { return a - b; });
             var sxBase = sorted[Math.floor(sorted.length / 2)];
 
@@ -2146,6 +2218,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                     divT.setAttribute('data-sx-orig', sxOrig);
                     divT.setAttribute('data-sy-orig', syOrig);
                 }
+                rtMaskScan(divT);
                 // A lone line ("Within each layer ..., we have" before an equation)
                 // may grow into the free room on its right instead of shrinking
                 // a longer translation into its original width. Measured once,
