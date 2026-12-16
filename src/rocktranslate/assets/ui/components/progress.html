@@ -1,9 +1,10 @@
 <!-- 
   RockTranslate — Reactive Asynchronous Dual-Progress Panel Component
   Path: src/rocktranslate/assets/ui/components/progress.html
+  Shown only while a translation runs (the reading area gets the space back otherwise).
 -->
 
-<div id="progress-container" x-data="progressController()" x-show="visible && currentScreen === 'workspace'"
+<div id="progress-container" x-data="progressController()" x-show="visible && $store.trans.running && currentScreen === 'workspace'"
     x-transition:enter="progress-enter" x-transition:enter-start="progress-enter-start"
     x-transition:enter-end="progress-enter-end" x-transition:leave="progress-leave"
     x-transition:leave-start="progress-leave-start" x-transition:leave-end="progress-leave-end" x-cloak>

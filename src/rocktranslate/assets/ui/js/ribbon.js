@@ -149,6 +149,7 @@
             { k: 'rb_g_draw', items: [
                 { id: 'freetext', icon: 'type', k: 'rb_textbox', doc: 1, run: () => V().setEditor('freetext'), on: () => store('viewer').editor === 'freetext' },
                 { id: 'ink', icon: 'pen-line', k: 'rb_pen', doc: 1, run: () => V().setEditor('ink'), on: () => store('viewer').editor === 'ink' },
+                { id: 'shapes', icon: 'shapes', k: 'rb_shapes', doc: 1, menu: (c) => c.shapeMenu(), on: () => store('viewer').shape !== 'none' },
                 { id: 'stamp', icon: 'stamp', k: 'rb_image', doc: 1, run: () => V().setEditor('stamp'), on: () => store('viewer').editor === 'stamp' },
                 { id: 'color', icon: 'pencil', k: 'rb_color', doc: 1, menu: (c) => c.colorMenu(), swatch: () => store('viewer').color }] },
             { k: 'rb_g_sign', items: [
@@ -353,6 +354,22 @@
             langMenu() { return LANGS.map(([name, code]) => ({ label: name, on: this.targetLang === code, run: () => this.setTargetLanguage(code) })); },
             langLabel() { const l = LANGS.find(([, code]) => code === this.targetLang); return l ? l[0] : this.targetLang; },
             appLangMenu() { return APP_LANGS.map(([name, code]) => ({ label: name, on: Alpine.store('i18n').locale === code, run: () => this.setAppLanguage(code) })); },
+            shapeMenu() {
+                const v = Alpine.store('viewer'), S = RT.shapes;
+                const kinds = [['rect', 'rb_shape_rect'], ['ellipse', 'rb_shape_ellipse'], ['line', 'rb_shape_line'], ['arrow', 'rb_shape_arrow']]
+                    .map(([kind, k]) => ({ label: this.t(k), on: v.shape === kind, run: () => {
+                        const first = v.shape === 'none';
+                        S.setTool(kind);
+                        if (first && v.shape !== 'none' && !this._shapesHinted) { this._shapesHinted = true; window.showToast(this.t('rb_shapes_hint'), 'info', 7000); }
+                    } }));
+                const widths = [[1, 'rb_shape_w1'], [2, 'rb_shape_w2'], [4, 'rb_shape_w4']]
+                    .map(([w, k]) => ({ label: this.t(k), on: v.shapeWidth === w, run: () => S.setWidth(w) }));
+                const fills = [['none', 'rb_shape_fill_none'], ['tint', 'rb_shape_fill_tint'], ['solid', 'rb_shape_fill_solid']]
+                    .map(([f, k]) => ({ label: this.t(k), on: v.shapeFill === f, run: () => S.setFill(f) }));
+                const end = [{ label: this.t('rb_shape_delete'), disabled: !S.hasSelection(), run: () => S.removeSelected() }];
+                if (v.shape !== 'none') end.push({ label: this.t('rb_shape_done'), run: () => S.stop() });
+                return kinds.concat([{ divider: true }], widths, [{ divider: true }], fills, [{ divider: true }], end);
+            },
             colorMenu() {
                 return PEN_COLORS.map(([col, k]) => ({ label: this.t(k), color: col, on: Alpine.store('viewer').color === col, run: () => RT.viewer.setColor(col) }));
             },

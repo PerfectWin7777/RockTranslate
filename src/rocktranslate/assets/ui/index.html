@@ -57,6 +57,7 @@
     <script src="js/preferences.js"></script>
     <script src="js/reader.js"></script>
     <script src="js/pdfviewer.js"></script>
+    <script src="js/shapes.js"></script>
     <script src="js/sidepanel.js"></script>
 </head>
 
@@ -78,7 +79,7 @@
 
     <!-- 2. Core Viewport Switcher Router -->
     <div id="main-viewports"
-        :style="`height: calc(100vh - var(--rt-menubar-h) - var(--rt-statusbar-h) - ${showProgressPanel && currentScreen === 'workspace' ? 'var(--rt-progress-h)' : '0px'}); width: 100vw;`"
+        :style="`height: calc(100vh - var(--rt-menubar-h) - var(--rt-statusbar-h) - ${showProgressPanel && $store.trans.running && currentScreen === 'workspace' ? 'var(--rt-progress-h)' : '0px'}); width: 100vw;`"
         style="transition: height 0.2s ease-out;">
 
         <!-- Welcome Screen Viewport -->

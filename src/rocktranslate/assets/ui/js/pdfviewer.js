@@ -110,6 +110,9 @@
             thumbs: false,
             color: '#e5383b',      // pen / text colour
             dirty: false,          // unsaved PDF.js annotations
+            shape: 'none',         // none | rect | ellipse | line | arrow (js/shapes.js)
+            shapeWidth: 2,         // points
+            shapeFill: 'none',     // none | tint | solid
         });
     });
     const vstore = () => (window.Alpine ? Alpine.store('viewer') : null);
@@ -121,7 +124,7 @@
         attached = a.pdfDocument;
         injectChrome();
         const s = vstore(); if (!s) return;
-        Object.assign(s, { editor: 'none', cursor: 'select', scroll: 'vertical', spread: 'none', thumbs: false, dirty: false });
+        Object.assign(s, { editor: 'none', cursor: 'select', scroll: 'vertical', spread: 'none', thumbs: false, dirty: false, shape: 'none' });
         const names = Object.fromEntries(Object.entries(ED).map(([k, v]) => [v, k.toLowerCase()]));
         a.eventBus.on('annotationeditormodechanged', (ev) => { s.editor = names[ev.mode] || 'none'; });
         a.eventBus.on('switchcursortool', (ev) => { s.cursor = ev.tool === CURSOR.hand ? 'hand' : 'select'; });
@@ -170,6 +173,7 @@
             if (mode === undefined) return;
             const s = vstore();
             const next = (s && s.editor === kind) ? ED.NONE : mode;
+            if (next !== ED.NONE && window.RT.shapes) RT.shapes.stop();   // one tool at a time
             bus('switchannotationeditormode', { mode: next });
             if (s) s.editor = next === ED.NONE ? 'none' : kind;
             if (next === ED.INK) viewer.setColor(s ? s.color : null, 'ink');
@@ -180,6 +184,7 @@
             const s = vstore();
             if (color && s) s.color = color;
             const c = (s && s.color) || color; if (!c) return;
+            if (color && window.RT.shapes) RT.shapes.onColor(c);
             const ed = which || (s && s.editor);
             if (ed === 'ink') bus('switchannotationeditorparams', { type: PARAM.INK_COLOR, value: c });
             else if (ed === 'freetext') bus('switchannotationeditorparams', { type: PARAM.FREETEXT_COLOR, value: c });
@@ -230,12 +235,18 @@
             if (n >= 1 && n <= a.pagesCount) a.page = n;
         },
 
-        undo() { const a = need(); if (a) bus('editingaction', { name: 'undo' }); },
+        undo() {
+            const a = need(); if (!a) return;
+            // Shapes first while their tool is on, or when PDF.js has nothing to undo
+            if (window.RT.shapes && RT.shapes.undoFirst() && RT.shapes.undo()) return;
+            bus('editingaction', { name: 'undo' });
+        },
 
         /**
          * PDF bytes with the PDF.js annotations (text boxes, pen, signatures,
          * images, filled form fields), handed to Python which merges the
-         * reader's highlights and writes the copy through a save dialog.
+         * reader's highlights and the shapes and writes the copy through a
+         * save dialog.
          */
         async saveAnnotated() {
             const a = need(); if (!a) return;
@@ -253,7 +264,9 @@
             if (!bytes || !bytes.length) { toast('rb_save_failed', 'error'); return; }
             if (bytes.length > 300 * 1024 * 1024) { toast('rb_save_too_big', 'warning'); return; }
             const b64 = toBase64(bytes);
-            const res = await api.save_annotated_pdf(b64);
+            // Rectangles, ellipses, lines and arrows become PDF annotations in Python
+            const shapes = window.RT.shapes ? RT.shapes.exportList() : [];
+            const res = await api.save_annotated_pdf(b64, JSON.stringify(shapes));
             if (res && res.status === 'success') { const s = vstore(); if (s) s.dirty = false; }
         },
     };

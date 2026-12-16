@@ -677,3 +677,55 @@ def test_litellm_drops_unsupported_params():
     """A model refusing a parameter (temperature on Gemini 3.5 with recent LiteLLM) must not fail every request."""
     from rocktranslate.core.llm_client import litellm
     assert not litellm.available() or litellm.drop_params is True
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Shapes drawn in the viewer -> /Square, /Circle, /Line annotations (2.09)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_shapes_become_pdf_annotations(tmp_path):
+    from pypdf import PdfReader, PdfWriter
+    from rocktranslate.core.annotate import write_annotations
+    src, out = tmp_path / "in.pdf", tmp_path / "out.pdf"
+    w = PdfWriter()
+    w.add_blank_page(width=600, height=800)
+    w.add_blank_page(width=600, height=800)
+    w.pages[1].rotate(90)
+    w.write(str(src))
+    shapes = [
+        {"page": 1, "kind": "rect", "a": [0.1, 0.1], "b": [0.5, 0.2], "color": "#e5383b", "width": 2, "fill": "none"},
+        {"page": 1, "kind": "ellipse", "a": [0.1, 0.4], "b": [0.3, 0.5], "color": "#0a66e8", "width": 3, "fill": "tint"},
+        {"page": 1, "kind": "line", "a": [0.2, 0.6], "b": [0.8, 0.6], "color": "#000", "width": 1},
+        {"page": 1, "kind": "arrow", "a": [0.2, 0.7], "b": [0.8, 0.9], "color": "#2b9348", "width": 4},
+        {"page": 2, "kind": "rect", "a": [0.0, 0.0], "b": [0.5, 0.5], "color": "#e5383b", "width": 2, "fill": "solid"},
+        # refused: unknown kind, missing page, empty, bad point
+        {"page": 1, "kind": "star", "a": [0, 0], "b": [1, 1]},
+        {"page": 9, "kind": "rect", "a": [0, 0], "b": [1, 1]},
+        {"page": 1, "kind": "rect", "a": [0.2, 0.2], "b": [0.2, 0.2]},
+        {"page": 1, "kind": "rect", "a": ["x", 1], "b": [1, 1]},
+    ]
+    assert write_annotations(str(src), str(out), [], shapes) == 5
+    pages = PdfReader(str(out)).pages
+    annots = [a.get_object() for a in pages[0]["/Annots"]]
+    assert [a["/Subtype"] for a in annots] == ["/Square", "/Circle", "/Line", "/Line"]
+    square, circle, line, arrow = annots
+    # Fractions from the top-left -> user space from the bottom-left; the outline is inside /Rect
+    assert [round(float(v), 1) for v in square["/Rect"]] == [59.0, 639.0, 301.0, 721.0]
+    assert "/IC" in circle and "/IC" not in square and "/IC" not in line
+    assert list(line["/LE"]) == ["/None", "/None"] and list(arrow["/LE"]) == ["/None", "/OpenArrow"]
+    assert [round(float(v)) for v in line["/L"]] == [120, 320, 480, 320]
+    for a in annots:
+        ap = a["/AP"]["/N"].get_object()
+        assert ap["/Subtype"] == "/Form" and ap.get_data()
+    assert b"/GS0 gs" in circle["/AP"]["/N"].get_object().get_data()
+    # Page turned 90° by /Rotate: the top-left quarter seen by the reader is the
+    # bottom-left of the unturned page (x 0-300, y 0-400 in user space)
+    rot = pages[1]["/Annots"][0].get_object()
+    assert [round(float(v)) for v in rot["/Rect"]] == [-1, -1, 301, 401]
+
+
+def test_save_annotated_pdf_reads_shapes_json():
+    from rocktranslate.core.api.tools_api import _parse_shapes
+    assert _parse_shapes("") == [] and _parse_shapes("{") == [] and _parse_shapes('{"a": 1}') == []
+    assert _parse_shapes('[{"kind": "rect"}, 3, "x"]') == [{"kind": "rect"}]
+    assert _parse_shapes("[" + ",".join(["{}"] * 6000) + "]") == [{}] * 5000

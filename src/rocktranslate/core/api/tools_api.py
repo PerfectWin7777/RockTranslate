@@ -30,6 +30,21 @@ except ImportError:  # pragma: no cover - the GUI always has it
 
 # Largest PDF accepted from the viewer (base64 crosses the JS bridge)
 MAX_ANNOTATED_BYTES = 300 * 1024 * 1024
+MAX_SHAPES = 5000
+MAX_SHAPES_JSON = 4 * 1024 * 1024
+
+
+def _parse_shapes(shapes_json: Any) -> list:
+    """The viewer's shapes (JSON list of dicts); anything else gives no shape."""
+    if not shapes_json or not isinstance(shapes_json, str) or len(shapes_json) > MAX_SHAPES_JSON:
+        return []
+    try:
+        shapes = json.loads(shapes_json)
+    except ValueError:
+        return []
+    if not isinstance(shapes, list):
+        return []
+    return [s for s in shapes[:MAX_SHAPES] if isinstance(s, dict)]
 
 STRUCTURE_KINDS = ("json_md", "tables", "figures", "chunks")
 
@@ -68,10 +83,12 @@ class ToolsApiMixin:
                       % ("true" if on else "false"))
 
     # ── annotated copy ───────────────────────────────────────────────────────
-    def save_annotated_pdf(self, data_b64: str) -> Dict[str, Any]:
+    def save_annotated_pdf(self, data_b64: str, shapes_json: str = "") -> Dict[str, Any]:
         """
         Writes the viewer's annotated PDF (base64) to a copy chosen by the
-        user, with the reader's marks added as PDF text-markup annotations.
+        user, with the reader's marks added as PDF text-markup annotations
+        and the shapes drawn in the viewer (JSON list, js/shapes.js) as
+        /Square, /Circle and /Line annotations.
         """
         pdf = getattr(self, "_active_pdf_path", None)
         if not pdf:
@@ -85,6 +102,7 @@ class ToolsApiMixin:
         if not data.startswith(b"%PDF") or len(data) > MAX_ANNOTATED_BYTES:
             self._send_toast_i18n("rb_save_failed", "error")
             return {"status": "error"}
+        shapes = _parse_shapes(shapes_json)
         stem = os.path.splitext(os.path.basename(pdf))[0]
         dest = self._save_dialog(f"{stem}_annotated.pdf", ("PDF (*.pdf)", "All files (*.*)"))
         if not dest:
@@ -99,13 +117,13 @@ class ToolsApiMixin:
             items = []
         tmp = None
         try:
-            if items:
-                from ..annotate import write_highlights
+            if items or shapes:
+                from ..annotate import write_annotations
                 fd, tmp = tempfile.mkstemp(suffix=".pdf", prefix="rocktranslate-annot-")
                 with os.fdopen(fd, "wb") as f:
                     f.write(data)
                 # The viewer's copy keeps the source encryption: same password
-                write_highlights(tmp, dest, items, password=self._active_password())
+                write_annotations(tmp, dest, items, shapes, password=self._active_password())
             else:
                 with open(dest, "wb") as f:
                     f.write(data)
