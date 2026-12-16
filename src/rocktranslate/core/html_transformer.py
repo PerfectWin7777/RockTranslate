@@ -496,7 +496,7 @@ _MAPSTO_RE = re.compile(r"(?<![0-9])7\s?→")
 
 # Bump whenever instrument_html output changes: cached workspaces built by an
 # older pipeline are then re-instrumented from the cached raw HTML.
-PIPELINE_VERSION = 33
+PIPELINE_VERSION = 34
 
 
 def parse_font_sizes(soup: BeautifulSoup) -> Dict[str, float]:
@@ -1705,15 +1705,46 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 p.t.split(/(\s+)/).forEach(function (chunk) {
                     if (!chunk) return;
                     if (/^\s+$/.test(chunk)) { pendingSpace = true; cur = null; return; }
-                    if (!cur || pendingSpace) {
-                        cur = { parts: [], space: pendingSpace && tokens.length > 0 };
-                        tokens.push(cur);
-                        pendingSpace = false;
-                    }
-                    cur.parts.push({ t: chunk, st: p.st });
+                    // Chinese / Japanese have no spaces: a line may break between
+                    // any two characters, so each character is its own token.
+                    rtBreakUnits(chunk).forEach(function (unit, u) {
+                        if (u > 0) {
+                            cur = { parts: [], space: false };
+                            tokens.push(cur);
+                        } else if (!cur || pendingSpace) {
+                            cur = { parts: [], space: pendingSpace && tokens.length > 0 };
+                            tokens.push(cur);
+                            pendingSpace = false;
+                        }
+                        cur.parts.push({ t: unit, st: p.st });
+                    });
                 });
             });
             return tokens;
+        }
+
+        // Ideographs, kana and full-width forms (Hangul keeps its spaces)
+        var RT_CJK = /[\u2e80-\u2fff\u3000-\u30ff\u3100-\u31ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]/;
+        // Never at the start of a line (closing marks, small kana, prolonged sound)
+        var RT_NO_START = /[\u3001\u3002\uff0c\uff0e\u30fb\uff1a\uff1b\uff1f\uff01\u30fc\u300d\u300f\uff09\u3011\u3015\u3009\u300b\u301f\u2019\u201d\uff3d\uff5d\u309d\u309e\u30fd\u30fe\u3005\u3041\u3043\u3045\u3047\u3049\u3063\u3083\u3085\u3087\u308e\u30a1\u30a3\u30a5\u30a7\u30a9\u30c3\u30e3\u30e5\u30e7\u30ee\u30f5\u30f6.,;:!?)\]}%]/;
+        // Never at the end of a line (opening marks)
+        var RT_NO_END = /[\u300c\u300e\uff08\u3010\u3014\u3008\u300a\u301d\u2018\u201c\uff3b\uff5b(\[{]/;
+
+        // A space-free chunk split where a line may break: after every CJK
+        // character, never inside a Latin word or number.
+        function rtBreakUnits(chunk) {
+            if (!RT_CJK.test(chunk)) return [chunk];
+            var chars = Array.from(chunk), units = [], cur = '';
+            for (var i = 0; i < chars.length; i++) {
+                var ch = chars[i], next = chars[i + 1];
+                cur += ch;
+                if (next === undefined) break;
+                var cjkHere = RT_CJK.test(ch), cjkNext = RT_CJK.test(next);
+                var canBreak = (cjkHere || cjkNext) && !RT_NO_START.test(next) && !RT_NO_END.test(ch);
+                if (canBreak) { units.push(cur); cur = ''; }
+            }
+            if (cur) units.push(cur);
+            return units;
         }
 
         function rtFontFor(span, st) {
