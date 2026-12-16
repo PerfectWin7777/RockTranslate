@@ -602,8 +602,9 @@ def engine(size: str) -> LocalOcr:
 
 def read_gray(data: bytes, width: int, height: int, size: str) -> List[Dict[str, Any]]:
     """Reads a page given as raw 8-bit grey pixels (width x height)."""
-    import numpy as np
     if width <= 0 or height <= 0 or len(data) != width * height:
         raise ValueError("bad image size")
+    ocr = engine(size)          # raises OcrUnavailable before numpy is needed
+    import numpy as np
     gray = np.frombuffer(data, dtype=np.uint8).reshape(height, width)
-    return engine(size).read(gray)
+    return ocr.read(gray)
