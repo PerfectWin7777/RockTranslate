@@ -510,7 +510,7 @@ _MAPSTO_RE = re.compile(r"(?<![0-9])7\s?→")
 
 # Bump whenever instrument_html output changes: cached workspaces built by an
 # older pipeline are then re-instrumented from the cached raw HTML.
-PIPELINE_VERSION = 44
+PIPELINE_VERSION = 48
 
 
 def parse_font_sizes(soup: BeautifulSoup) -> Dict[str, float]:
@@ -520,6 +520,107 @@ def parse_font_sizes(soup: BeautifulSoup) -> Dict[str, float]:
         for m in re.finditer(r"\.(fs[0-9a-f]+)\{font-size:([\d.]+)px;\}", style_tag.get_text()):
             sizes.setdefault(m.group(1), float(m.group(2)))
     return sizes
+
+
+def _woff_font_style(data: bytes) -> Tuple[int, bool, str]:
+    """(weight, italic, family name) of a WOFF font, read from its OS/2 and
+    name tables (stdlib only). (400, False, "") when it cannot be read."""
+    import struct
+    import zlib
+    try:
+        if data[:4] != b"wOFF":
+            return 400, False, ""
+        tables: Dict[bytes, bytes] = {}
+        for i in range(struct.unpack(">H", data[12:14])[0]):
+            tag, off, comp, orig, _ = struct.unpack(">4sLLLL", data[44 + 20 * i:64 + 20 * i])
+            if tag in (b"OS/2", b"name", b"head"):
+                raw = data[off:off + comp]
+                tables[tag] = zlib.decompress(raw) if comp < orig else raw
+        weight = 400
+        if len(tables.get(b"OS/2", b"")) >= 6:
+            weight = struct.unpack(">H", tables[b"OS/2"][4:6])[0]
+        italic = False
+        if len(tables.get(b"head", b"")) >= 46:
+            italic = bool(struct.unpack(">H", tables[b"head"][44:46])[0] & 2)
+        names: List[str] = []
+        name = tables.get(b"name", b"")
+        if len(name) >= 6:
+            count, start = struct.unpack(">HH", name[2:6])
+            for i in range(count):
+                pid, _, _, nid, length, off = struct.unpack(">6H", name[6 + 12 * i:18 + 12 * i])
+                if nid in (1, 2, 4, 6):
+                    raw = name[start + off:start + off + length]
+                    names.append(raw.decode("utf-16-be", "ignore") if pid in (0, 3) else raw.decode("latin-1"))
+        full = " ".join(names)
+        if re.search(r"italic|oblique", full, re.I):
+            italic = True
+        if weight < 600 and re.search(r"bold|black|heavy", full, re.I):
+            weight = 700
+        return weight, italic, full
+    except Exception:
+        return 400, False, ""
+
+
+def apply_embedded_font_styles(soup: BeautifulSoup) -> None:
+    """Declare the real weight, style and kind of every embedded font.
+
+    pdf2htmlEX writes each embedded subset font as its own family with
+    font-weight:normal and no fallback. The subset holds only the glyphs of the
+    original text, so a translation borrows missing letters (Korngrößen,
+    Résultats) from the browser's default font: thin serif letters in the
+    middle of a bold or sans-serif heading. With the real weight declared on
+    the @font-face and on its class, and a generic family of the same kind
+    after it, those letters come out bold or sans-serif like their word,
+    without a faux bold on the embedded font (its face matches the weight)."""
+    import base64
+    face_re = re.compile(r"@font-face\{font-family:(ff[0-9a-f]+);src:url\('data:application/font-woff;base64,([A-Za-z0-9+/=]+)'\)([^{}]*)\}")
+    styles: Dict[str, Tuple[int, bool, str]] = {}
+    for style_tag in soup.find_all("style"):
+        for m in face_re.finditer(style_tag.get_text()):
+            try:
+                styles[m.group(1)] = _woff_font_style(base64.b64decode(m.group(2)))
+            except Exception:
+                continue
+    if not styles:
+        return
+
+    def kind(full: str) -> str:
+        if re.search(r"mono|courier|consol|menlo|typewriter", full, re.I):
+            return "monospace"
+        if re.search(r"sans|arial|helvet|calibri|verdana|tahoma|segoe|gothic|roboto|lato|open|frutiger|myriad|univers|futura|gill", full, re.I):
+            return "sans-serif"
+        return "serif"
+
+    def face(m: "re.Match[str]") -> str:
+        weight, italic, _ = styles.get(m.group(1), (400, False, ""))
+        extra = ("font-weight:%d;" % (700 if weight >= 600 else 400)) + ("font-style:italic;" if italic else "")
+        return m.group(0)[:-1] + ";" + extra + "}" if weight >= 600 or italic else m.group(0)
+
+    def cls(m: "re.Match[str]") -> str:
+        weight, italic, full = styles.get(m.group(1), (400, False, ""))
+        body = m.group(2)
+        body = body.replace("font-family:%s;" % m.group(1), "font-family:%s,%s;" % (m.group(1), kind(full)), 1)
+        if weight >= 600:
+            body = body.replace("font-weight:normal;", "font-weight:bold;")
+        if italic:
+            body = body.replace("font-style:normal;", "font-style:italic;")
+        return ".%s{%s}" % (m.group(1), body)
+
+    class_re = re.compile(r"\.(ff[0-9a-f]+)\{(font-family:ff[0-9a-f]+;[^{}]*)\}")
+    for style_tag in soup.find_all("style"):
+        text = style_tag.string
+        if not text or "ff" not in text:
+            continue
+        new_text = class_re.sub(cls, face_re.sub(face, text))
+        if new_text != text:
+            # A Stylesheet string, as the parser makes: BeautifulSoup's
+            # get_text() skips a plain string inside <style>, and every CSS
+            # class read after this (spacers, positions, sizes) was lost.
+            try:
+                from bs4.element import Stylesheet
+                style_tag.string = Stylesheet(new_text)
+            except ImportError:
+                style_tag.string = new_text
 
 
 def detect_symbol_font_classes(soup: BeautifulSoup) -> Set[str]:
@@ -563,7 +664,7 @@ _REF_START_RE = re.compile(r"^\s*\[\d+\]\s")
 # A table cell's next line: goes on with a lowercase word or a number, and
 # both lines are plain words (no address, link or formula sign).
 _CELL_GOES_ON_RE = re.compile(r"[a-zà-ÿ0-9(]")
-_CELL_TEXT_RE = re.compile(r"[\w ,.;'’()\-–]+")
+_CELL_TEXT_RE = re.compile(r"[\w ,.;'’()\-–%]+")
 
 
 def group_lines_into_paragraphs(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[List[Dict[str, Any]]]:
@@ -647,7 +748,11 @@ def _group_measured(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[
         # segment per line, each fitted to its own size.
         # The cell's last lines may stand alone below its neighbours, so only
         # its first line needs a neighbour cell; every line must be narrow.
-        if (in_table_cell(block["lines"][0]) and narrow(line)
+        # A wide cell (a description column) qualifies too when its first line
+        # has cells on BOTH sides, which a two-column page never has.
+        if (((in_table_cell(block["lines"][0]) and narrow(line))
+                or (wide_cell(block["lines"][0]) and line["right"] - line["x"] <= 45.0 * line["em"]))
+                and one_cell(line) and one_cell(prev)
                 and _CELL_GOES_ON_RE.match(text) and _CELL_TEXT_RE.fullmatch(prev_text)
                 and _CELL_TEXT_RE.fullmatch(text)):
             block["cell"] = True
@@ -685,8 +790,12 @@ def _group_measured(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[
         for cand in reversed(rows[-6:]):
             overlap = min(cand["bottom"], line["bottom"]) - max(cand["top"], line["top"])
             gap = line["x"] - cand["end"]
+            # The gap is measured in the smaller of the two fonts: a tall
+            # bracket of a display fraction has a huge em, and it swallowed the
+            # next table cell's line as one of its pieces.
+            near = min(cand["em"], line["em"])
             if (overlap >= 0.4 * min(cand["bottom"] - cand["top"], line["bottom"] - line["top"])
-                    and -1.0 * cand["em"] <= gap <= 1.0 * cand["em"]
+                    and -1.0 * near <= gap <= 1.0 * near
                     and line["em"] <= cand["em"] * 1.05):
                 host = cand
                 break
@@ -736,6 +845,37 @@ def _group_measured(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[
                     break
         row["cell_row"] = found
         return found
+
+    def one_cell(row: Dict[str, Any]) -> bool:
+        """No piece of the row stands apart: a header row such as
+        "sand (%)  sand (%)  sands (%)" (cells 0.6 em apart) is several cells."""
+        end = row["right"]
+        for piece in sorted(row.get("pieces") or [], key=lambda pc: pc["x"]):
+            if not (piece.get("sup") or piece.get("sub")) and piece["x"] - end > 0.4 * row["em"]:
+                return False
+            end = max(end, piece["right"])
+        return True
+
+    def wide_cell(row: Dict[str, Any]) -> bool:
+        """A row up to 45 em wide with other cells of its table row on both sides."""
+        if "wide_cell" in row:
+            return row["wide_cell"]
+        em = row["em"]
+        height = row["bottom"] - row["top"]
+        left = right = False
+        if row["end"] - row["x"] <= 45.0 * em:
+            for other in rows:
+                if other is row:
+                    continue
+                overlap = min(other["bottom"], row["bottom"]) - max(other["top"], row["top"])
+                if overlap < 0.5 * min(height, other["bottom"] - other["top"]):
+                    continue
+                if other["x"] >= row["end"] + 0.8 * em:
+                    right = True
+                elif other["end"] <= row["x"] - 0.8 * em:
+                    left = True
+        row["wide_cell"] = left and right
+        return row["wide_cell"]
 
     # A row opened by a lone symbol (a bullet "•", often in its own font, size
     # and color): the symbol keeps its original rendering and the text after it
@@ -1022,6 +1162,10 @@ _COMPOUND_FIRST_PARTS = frozenset("""
     """.split())
 
 
+_SPLIT_COMPOUND_RE = re.compile(
+    r"([A-Za-zÀ-ÿ])- (?!(?:and|or|nor|to|as|et|ou|und|oder)\b)([A-Za-zÀ-ÿ0-9])")
+
+
 def join_paragraph_lines(lines: List[str]) -> str:
     """Joins line texts, repairing end-of-line hyphenation ("trans-" + "lation")."""
     out = ""
@@ -1045,6 +1189,11 @@ def join_paragraph_lines(lines: List[str]) -> str:
                 out = out + text
             else:
                 out = out[:end.start(2) - 1] + end.group(2) + text
+        elif re.search(r"[A-Za-zÀ-ÿ]-(?:</[a-z_0-9]+>)*$", out) \
+                and re.sub(r"^(?:<[a-z_0-9]+>)+", "", text)[:1].isupper():
+            # A compound of names cut after its hyphen ("Foreke-" + "Dschang",
+            # "Bafoussam-" + "Dschang") keeps its hyphen and no space.
+            out = out + text
         else:
             out = out + " " + text
     return out
@@ -1076,6 +1225,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
     with open(raw_html_path, "r", encoding="utf-8") as f:
         soup = BeautifulSoup(f.read(), "lxml")
 
+    apply_embedded_font_styles(soup)
     matrix_map: Dict[str, Tuple[float, float]] = parse_matrix_classes(soup)
     rotated_classes = parse_rotated_matrix_classes(soup)
     spacer_map: Dict[str, float] = parse_spacer_widths(soup)
@@ -1245,6 +1395,11 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
 
                 # Fuse the textual values gathered in the current group
                 merged_text = merge_color_runs("".join(current_group_text).strip())
+                # "grain-" + soft hyphen + "size": the invisible soft hyphen
+                # leaves a gap that read as a space ("grain- size",
+                # "Foreke- Dschang"). A hyphen, a space and a word make one
+                # compound, except a suspended one ("pre- and post-processing").
+                merged_text = _SPLIT_COMPOUND_RE.sub(r"\1-\2", merged_text)
                 if merged_text:
                     # --- UNIVERSAL ACCENT NORMALIZATION (NFC) ---
                     # Merges split floating accents (like e + ´) into standard unicode characters (like é)
@@ -1388,7 +1543,11 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                     )
                     # Gaps narrower than 1 em, or regular gaps of a justified line,
                     # are word spaces whatever the column threshold.
-                    word_gap = em_px > 0 and 0 < scaled_width and (
+                    # A gap below a word space is kerning inside a word: some
+                    # publishers (Adobe PDF Library) cut "Dschang" into
+                    # "D" + "sch" + "an" + "g" with thin positive gaps, which read
+                    # as "D sch an g" and garbled every translation.
+                    word_gap = em_px > 0 and word_space_px <= scaled_width and (
                         scaled_width < 1.0 * em_px or (justified_line and scaled_width < 2.5 * em_px))
                     if sentence_gap or word_gap:
                         current_group_elements.append(child)
@@ -2013,10 +2172,80 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             });
         }
 
+        // Original width of a table cell, measured on a hidden copy of its
+        // original markup in the same line: measured when the translation is
+        // applied, the embedded font may not be loaded yet, and a cell measured
+        // with a fallback font pushed the next columns out of place.
+        function rtOrigCellWidth(span) {
+            var orig = span.getAttribute('data-orig-html');
+            if (orig === null) return parseFloat(span.getAttribute('data-cell-w')) || 0;
+            var probe = span.cloneNode(false);
+            probe.removeAttribute('style');
+            probe.removeAttribute('data-trans-id');
+            // Rebuilt from an inert parse: only spans (with their classes) and
+            // text are copied, never markup that could run anything.
+            var doc = new DOMParser().parseFromString(orig, 'text/html');
+            (function copy(from, to) {
+                Array.prototype.forEach.call(from.childNodes, function (n) {
+                    if (n.nodeType === 3) to.appendChild(document.createTextNode(n.nodeValue));
+                    else if (n.nodeType === 1 && n.tagName === 'SPAN') {
+                        var el = document.createElement('span');
+                        el.className = n.className;
+                        to.appendChild(el);
+                        copy(n, el);
+                    }
+                });
+            })(doc.body || doc.createElement('body'), probe);
+            probe.style.position = 'absolute';
+            probe.style.visibility = 'hidden';
+            probe.style.whiteSpace = 'nowrap';
+            span.parentNode.appendChild(probe);
+            var w = probe.offsetWidth;
+            probe.remove();
+            return w;
+        }
+
+        function rtFitRowCell(span) {
+            var divT = span.closest('div.t');
+            if (!divT) return;
+            var cellW = rtOrigCellWidth(span);
+            var cellRoom = parseFloat(span.getAttribute('data-cell-room')) || 0;
+            var rowSx = parseFloat(divT.getAttribute('data-sx-orig')) || 1;
+            span.style.display = 'inline-block';
+            span.style.whiteSpace = 'nowrap';
+            span.style.width = 'auto';
+            span.style.transform = '';
+            var natural = span.offsetWidth;
+            var fsPx = parseFloat(getComputedStyle(span).fontSize) || 0;
+            // The cell keeps its original width in the layout, so the next
+            // columns stay where they were; a longer text may run into the
+            // gap that follows it (minus one em, so columns never touch), or
+            // into the free page margin after the last cell, before it shrinks.
+            var limit = cellW;
+            if (cellRoom > 0) limit += cellRoom / rowSx;
+            var next = span.nextElementSibling;
+            if (next && /(^| )_( |$)/.test(next.className) && !next.hasAttribute('data-trans-id'))
+                limit += Math.max(0, next.offsetWidth - fsPx);
+            if (cellW > 0) {
+                // In em, not px: pdf2htmlEX prints pages in pt with its own
+                // @media print rules, so a px width taken on screen came out
+                // too narrow on paper and pulled the next columns to the left.
+                span.style.width = fsPx > 0 ? (cellW / fsPx) + 'em' : cellW + 'px';
+                if (natural > limit) {
+                    var r = limit / natural;
+                    span.style.transformOrigin = '0 80%';
+                    span.style.transform = 'scale(' + r + ',' + Math.max(r, 0.82) + ')';
+                }
+            }
+            var rowPage = divT.closest('.pf');
+            if (rowPage) window.scheduleHarmonize(rowPage);
+        }
+
         var rtRelayoutTimer = null;
         function rtRelayoutAll() {
             clearTimeout(rtRelayoutTimer);
             rtRelayoutTimer = setTimeout(function () {
+                document.querySelectorAll('span[data-row-cell]').forEach(rtFitRowCell);
                 var paras = window.__rtParas || {};
                 Object.keys(paras).forEach(function (pid) {
                     // Only paragraphs still shown translated: a paragraph reset to
@@ -2112,12 +2341,13 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 if (rights[lineNo(slots[i])] >= paraRight - 0.02 * paraWidth) full++;
             }
             var justified = slots.length >= 2 && full >= Math.max(1, Math.ceil(0.6 * (slots.length - 1)));
-            // With one or two full lines the paragraph proves nothing by itself:
-            // its first line always "reaches" its own right edge. A table cell of
-            // two ragged lines was justified, its first line spread with wide
-            // gaps. Such a short block is justified only when other lines of the
-            // page end on the same right edge (a justified text column).
-            if (justified && slots.length <= 3) {
+            // A short block proves nothing by itself: its first line always
+            // "reaches" its own right edge, and half of a few ragged lines reach
+            // their median. A ragged table cell was justified, its first line
+            // spread with wide gaps. A block of up to 6 lines is justified only
+            // when other lines of the page end on the same right edge (a
+            // justified text column).
+            if (justified && slots.length <= 6) {
                 justified = rtSharedRightEdge(slots[0].closest('.pf'),
                     Math.min.apply(null, geo.map(function (g) { return g.left; })), paraRight,
                     new Set(all.map(function (s) { return s.closest('div.t'); })));
@@ -2348,16 +2578,20 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 // SECURITY: the translation is untrusted (LLM output fed by PDF text).
                 // It is NEVER parsed as HTML: only <color_HEX> tags are rebuilt via DOM nodes,
                 // every other character is inserted as plain text.
-                // Sideways table row written as ONE line (cells separated by
-                // spacers): each cell keeps its own original width, so the columns
-                // stay aligned and only an overflowing cell is compressed (the
-                // whole row used to shrink together, making every cell tiny).
-                // Horizontal rows keep the whole-line fit (their columns may be
-                // separate lines drawn over the spacers).
-                var rowCells = divT.hasAttribute('data-rot') && !divT.querySelector('[data-para]')
-                    && divT.querySelectorAll('span[data-trans-id]').length > 1;
+                // Table row written as ONE line (cells separated by spacers),
+                // sideways or not: each cell keeps its own original width, so the
+                // columns stay aligned and only an overflowing cell is compressed.
+                // The whole row used to shrink together: every cell got tiny, and
+                // a longer site name pushed the numbers after it out of their
+                // columns.
+                var rowSegs = divT.querySelectorAll('span[data-trans-id]');
+                var rowCells = !divT.querySelector('[data-para]') && rowSegs.length > 1;
                 if (rowCells && !span.hasAttribute('data-cell-w')) {
                     span.setAttribute('data-cell-w', span.offsetWidth);
+                    // The row's last cell may grow into the free room on its
+                    // right ("Equal" -> "Importance"), up to the next text.
+                    var lastCell = rowSegs[rowSegs.length - 1] === span;
+                    span.setAttribute('data-cell-room', lastCell ? rtFreeRoomRight(divT) : 0);
                 }
                 while (span.firstChild) span.removeChild(span.firstChild);
                 var colorRe = /<color_([0-9a-fA-F]{6})>([\s\S]*?)<\/color(?:_\w+)?>/g;
@@ -2393,22 +2627,8 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 } catch (wsErr) { /* keep the stylesheet's spacing */ }
 
                 if (rowCells) {
-                    var cellW = parseFloat(span.getAttribute('data-cell-w')) || 0;
-                    span.style.display = 'inline-block';
-                    span.style.whiteSpace = 'nowrap';
-                    span.style.width = 'auto';
-                    span.style.transform = '';
-                    var natural = span.offsetWidth;
-                    if (cellW > 0) {
-                        span.style.width = cellW + 'px';
-                        if (natural > cellW) {
-                            var r = cellW / natural;
-                            span.style.transformOrigin = '0 80%';
-                            span.style.transform = 'scale(' + r + ',' + Math.max(r, 0.82) + ')';
-                        }
-                    }
-                    var rowPage = divT.closest('.pf');
-                    if (rowPage) window.scheduleHarmonize(rowPage);
+                    span.setAttribute('data-row-cell', '1');
+                    rtFitRowCell(span);
                     return;
                 }
 

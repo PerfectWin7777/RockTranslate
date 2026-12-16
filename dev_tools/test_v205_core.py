@@ -1122,3 +1122,47 @@ def test_ocr_local_api_checks_its_input(monkeypatch):
 def base64_of(data):
     import base64
     return base64.b64encode(data).decode("ascii")
+
+
+def test_line_end_hyphen_keeps_capitalized_compounds():
+    from rocktranslate.core.html_transformer import join_paragraph_lines, _SPLIT_COMPOUND_RE
+    # "Foreke-" + "Dschang" is a place name, not a word cut at the line end
+    assert join_paragraph_lines(["the Foreke-", "Dschang area"]) == "the Foreke-Dschang area"
+    # a soft gap after a hyphen inside a line ("grain- size") is closed,
+    # a real suspended hyphen ("pre- and post-") is kept
+    assert _SPLIT_COMPOUND_RE.sub(r"\1-\2", "grain- size, SRTM- 1, pre- and post-event") \
+        == "grain-size, SRTM-1, pre- and post-event"
+
+
+def _woff(tables):
+    import struct
+    head = 44 + 20 * len(tables)
+    body, entries, off = b"", b"", head
+    for tag, data in tables.items():
+        entries += struct.pack(">4sLLLL", tag, off, len(data), len(data), 0)
+        body += data
+        off += len(data)
+    return struct.pack(">4sLLHH", b"wOFF", 0x00010000, off, len(tables), 0) + b"\0" * 28 + entries + body
+
+
+def test_embedded_bold_font_gets_bold_fallback_letters():
+    import base64, struct
+    from bs4 import BeautifulSoup
+    from rocktranslate.core.html_transformer import (
+        apply_embedded_font_styles, parse_spacer_widths, _woff_font_style)
+    name_str = "ABCDEF+Arial-BoldMT".encode("utf-16-be")
+    name = struct.pack(">HHH", 0, 1, 18) + struct.pack(">6H", 3, 1, 0x409, 4, len(name_str), 0) + name_str
+    os2 = struct.pack(">HhH", 4, 0, 700) + b"\0" * 90
+    woff = _woff({b"OS/2": os2, b"name": name})
+    assert _woff_font_style(woff)[:2] == (700, False)
+    css = ("@font-face{font-family:ff1;src:url('data:application/font-woff;base64,%s')format(\"woff\");}"
+           ".ff1{font-family:ff1;line-height:1.0;font-style:normal;font-weight:normal;visibility:visible;}"
+           "._0{width:1.5px;}") % base64.b64encode(woff).decode()
+    soup = BeautifulSoup("<html><head><style>%s</style></head><body></body></html>" % css, "lxml")
+    apply_embedded_font_styles(soup)
+    out = soup.style.get_text()
+    # declared bold on both the face and its class, with a sans-serif fallback
+    assert "font-weight:700;" in out and "font-family:ff1,sans-serif;" in out
+    assert "font-weight:bold;" in out
+    # the stylesheet is still read by the parsers that run after it
+    assert parse_spacer_widths(soup).get("0") == 1.5
