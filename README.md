@@ -187,6 +187,15 @@ pip install git+https://github.com/PerfectWin7777/RockTranslate.git
 
 ---
 
+### 🪨 5. English to French (Geological Magazine — Equations, Matrix and Table)
+*Demonstrating a dense two-column geology page: numbered equations, a pairwise comparison matrix, inline math and a shaded table, all kept in place.*
+
+![English to French Geology Comparison](docs/assets/readme_comparison_en_to_fr_geology.png)
+
+*Equations, equation numbers and the matrix stay untouched while the prose and the table are translated. Page 8 of Wabo Defo PL, Nsangou Ngapna M, Balla Ateba MC and Owona S, "Integration of the relative active tectonic index and analytic hierarchy process for assessing active deformation in the Bafoussam–Mamfe region (West Cameroon)", Geological Magazine, Cambridge University Press, [doi:10.1017/S0016756826100880](https://doi.org/10.1017/S0016756826100880), © The Author(s) 2026, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Shown translated into French by RockTranslate.*
+
+---
+
 ## 5. The Four Ways to Use RockTranslate
 
 RockTranslate provides four entry points to support any workflow: the desktop GUI, the CLI, the Python API, and structured extraction (§5.D):
