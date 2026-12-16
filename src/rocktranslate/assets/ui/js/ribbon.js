@@ -1,0 +1,419 @@
+/**
+ * RockTranslate — Title bar + ribbon (2.09)
+ * Path: src/rocktranslate/assets/ui/js/ribbon.js
+ *
+ * One row replaces the system title bar: logo, ribbon tabs, command search
+ * (Ctrl+K, also asks the document), active model and, on Windows, the
+ * minimize / maximize / close buttons (core/api/window_api.py). Under it,
+ * the ribbon of the active tab: groups of commands, big and small buttons.
+ *
+ * The ribbon is data: RT_RIBBON below. Each item:
+ *   { id, icon, k (i18n label key), big, doc (needs an open document),
+ *     run(c), on(c) (checked state), off(c) (disabled), menu(c) (dropdown
+ *     entries {label, run, on}), soon (planned: shown, labelled, inert) }
+ * `c` is the Alpine component (menubarController + ribbon state).
+ *
+ * License: MIT License
+ */
+(function () {
+    'use strict';
+
+    const ev = (name, detail) => () => window.dispatchEvent(new CustomEvent(name, detail === undefined ? undefined : { detail }));
+    const cmd = (id) => () => { const c = RT.commands().find((x) => x.id === id); if (c) c.run(); };
+    const sel = (act) => () => RT.runOnSelection(act);
+    const layout = (mode) => ev('trigger-layout-change', { mode });
+    const store = (name) => Alpine.store(name);
+    const V = () => RT.viewer;
+    const api = () => (window.pywebview && window.pywebview.api) || null;
+    const struct = (kind) => () => api() && api().export_structure(kind);
+    const panel = (tab) => () => store('reader').togglePanel(tab);
+    const ask = (q) => {
+        const r = store('reader');
+        r.panelOpen = false; r.togglePanel('ask');
+        if (q) setTimeout(() => window.dispatchEvent(new CustomEvent('reader-ask-question', { detail: { q } })), 60);
+        else setTimeout(() => window.dispatchEvent(new CustomEvent('reader-focus-ask')), 80);
+    };
+    const search = () => {
+        const r = store('reader');
+        r.panelOpen = false; r.togglePanel('search');
+        setTimeout(() => window.dispatchEvent(new CustomEvent('reader-focus-search')), 80);
+    };
+    const running = () => store('trans').running;
+    const lay = () => store('reader').layout || 'both';
+
+    const LANGS = [['Français', 'French'], ['English', 'English'], ['Español', 'Spanish'], ['Deutsch', 'German'],
+        ['Português', 'Portuguese'], ['Italiano', 'Italian'], ['العربية', 'Arabic'], ['中文', 'Chinese (Simplified)'],
+        ['日本語', 'Japanese'], ['Русский', 'Russian']];
+    const APP_LANGS = [['English', 'en'], ['Français', 'fr'], ['Español', 'es'], ['Deutsch', 'de']];
+    const PEN_COLORS = [['#e5383b', 'rb_c_red'], ['#1d1d1f', 'rb_c_black'], ['#0a66e8', 'rb_c_blue'],
+        ['#1e9e57', 'rb_c_green'], ['#ff9f0a', 'rb_c_orange'], ['#8e44ad', 'rb_c_purple']];
+
+    // Items shared by several tabs
+    const I = {
+        open: { id: 'open', icon: 'folder-open', k: 'rb_open', run: ev('trigger-file-picker') },
+        exportPdf: { id: 'export_pdf', icon: 'file-down', k: 'rb_translated_pdf', doc: 1, run: (c) => c.triggerAction('export-pdf-direct') },
+        sbs: { id: 'sbs', icon: 'columns-2', k: 'rb_sbs', doc: 1, run: () => api().export_side_by_side() },
+        notesMd: { id: 'notes_md', icon: 'notebook-pen', k: 'rb_notes_md', doc: 1, run: ev('reader-export-notes') },
+        tmx: { id: 'tmx', icon: 'file-output', k: 'rb_tmx', doc: 1, run: () => api().export_tmx() },
+        marksPdf: { id: 'marks_pdf', icon: 'highlighter', k: 'rb_marks_pdf', doc: 1, run: () => api().export_highlights_pdf() },
+        jsonMd: { id: 'json_md', icon: 'file-braces', k: 'rb_json_md', doc: 1, run: struct('json_md') },
+        tables: { id: 'tables', icon: 'table', k: 'rb_tables', doc: 1, run: struct('tables') },
+        figures: { id: 'figures', icon: 'images', k: 'rb_figures', doc: 1, run: struct('figures') },
+        chunks: { id: 'chunks', icon: 'blocks', k: 'rb_chunks', doc: 1, run: struct('chunks') },
+        print: { id: 'print', icon: 'printer', k: 'rb_print', doc: 1, run: () => V().print() },
+        snapshot: { id: 'snapshot', icon: 'scan', k: 'rb_snapshot', doc: 1, run: () => RT.startSnapshot('original') },
+        pageImg: { id: 'page_img', icon: 'image', k: 'rb_page_image', doc: 1, run: () => RT.copyOriginalPage() },
+        tpageImg: { id: 'tpage_img', icon: 'image-plus', k: 'rb_tpage_image', doc: 1, run: () => RT.copyTranslatedPage() },
+        vPdf: { id: 'v_pdf', icon: 'file', k: 'rb_view_original', doc: 1, run: layout('pdf_only'), on: () => lay() === 'pdf_only' },
+        vBoth: { id: 'v_both', icon: 'columns-2', k: 'rb_view_both', doc: 1, run: layout('both'), on: () => lay() === 'both' },
+        vTrans: { id: 'v_trans', icon: 'languages', k: 'rb_view_translation', doc: 1, run: layout('trans_only'), on: () => lay() === 'trans_only' },
+        trAll: { id: 'tr_all', icon: 'languages', k: 'rb_translate_all', doc: 1, run: (c) => c.triggerAction('toggle-translation'),
+                 on: running, label: (c) => c.t(running() ? 'rb_stop' : 'rb_translate_all') },
+        trPage: { id: 'tr_page', icon: 'file-text', k: 'rb_translate_page', doc: 1, run: () => RT.translatePages([store('reader').currentPage - 1], true) },
+        trRange: { id: 'tr_range', icon: 'files', k: 'rb_pages_choice', doc: 1, run: (c) => c.triggerAction('toggle-translation-range') },
+        continuous: { id: 'continuous', icon: 'repeat', k: 'rb_continuous', doc: 1, run: () => RT.setContinuous(!store('reader').continuous), on: () => store('reader').continuous },
+        askDoc: { id: 'ask', icon: 'message-circle-question', k: 'rb_ask', doc: 1, run: () => ask() },
+        summary: { id: 'summary', icon: 'scroll-text', k: 'rb_summarize', doc: 1, run: (c) => ask(c.t('rb_summary_question')) },
+        hover: { id: 'hover', icon: 'mouse-pointer-2', k: 'rb_hover_original', run: (c) => c.toggleHoverOriginal(), on: (c) => c.hoverOriginal },
+        glossary: { id: 'glossary', icon: 'book-a', k: 'rb_glossary', doc: 1, run: panel('glossary'), on: () => store('reader').panelOpen && store('reader').panelTab === 'glossary' },
+        shortcuts: { id: 'shortcuts', icon: 'keyboard', k: 'rb_shortcuts', run: cmd('shortcuts') },
+        rotL: { id: 'rot_l', icon: 'rotate-ccw', k: 'rb_rotate_left', doc: 1, run: () => RT.rotate(-90) },
+        rotR: { id: 'rot_r', icon: 'rotate-cw', k: 'rb_rotate_right', doc: 1, run: () => RT.rotate(90) },
+        saveAnnot: { id: 'save_annot', icon: 'save', k: 'rb_save_annotated', doc: 1, run: () => V().saveAnnotated() },
+        night: { id: 'night', icon: 'moon', k: 'rb_night', doc: 1, run: () => RT.setNight(!store('reader').night), on: () => store('reader').night },
+    };
+
+    const RT_RIBBON = [
+        { id: 'file', k: 'rb_tab_file', groups: [
+            { k: 'rb_g_open', items: [{ ...I.open, big: 1 },
+                { id: 'open_link', icon: 'link', k: 'rb_open_link', run: cmd('open-link') },
+                { id: 'paste', icon: 'clipboard-paste', k: 'rb_paste_open', run: () => RT.openClipboard() },
+                { id: 'recent', icon: 'history', k: 'rb_recent', menu: (c) => c.recentMenu() }] },
+            { k: 'rb_g_document', items: [
+                { id: 'props', icon: 'info', k: 'rb_properties', doc: 1, run: (c) => c.triggerAction('show-properties') },
+                I.saveAnnot,
+                { id: 'close', icon: 'circle-x', k: 'rb_close', doc: 1, run: (c) => c.triggerAction('close-doc') }] },
+            { k: 'rb_g_export', items: [{ ...I.exportPdf, big: 1 },
+                { id: 'export_browser', icon: 'globe', k: 'rb_export_browser', doc: 1, run: (c) => c.triggerAction('export-pdf') },
+                I.sbs, I.notesMd, I.tmx, I.marksPdf] },
+            { k: 'rb_g_extract', items: [I.jsonMd, I.tables, I.figures, I.chunks] },
+            { k: 'rb_g_print', items: [{ ...I.print, big: 1 }] },
+            { k: 'rb_g_system', items: [
+                { id: 'default_reader', icon: 'app-window', k: 'rb_default_reader', soon: 1 },
+                { id: 'quit', icon: 'log-out', k: 'rb_quit', run: (c) => c.quitApplication() }] },
+        ] },
+        { id: 'home', k: 'rb_tab_home', groups: [
+            { k: 'rb_g_tools', items: [
+                { id: 'hand', icon: 'hand', k: 'rb_hand', doc: 1, run: () => V().setCursor('hand'), on: () => store('viewer').cursor === 'hand' },
+                { id: 'select', icon: 'text-cursor', k: 'rb_select', doc: 1, run: () => V().setCursor('select'), on: () => store('viewer').cursor === 'select' },
+                I.snapshot] },
+            { k: 'rb_g_navigate', items: [
+                { id: 'prev', icon: 'chevron-left', k: 'rb_prev', doc: 1, run: () => V().go('prev') },
+                { id: 'next', icon: 'chevron-right', k: 'rb_next', doc: 1, run: () => V().go('next') },
+                { id: 'goto', icon: 'hash', k: 'rb_goto', doc: 1, run: () => V().gotoPage() }] },
+            { k: 'rb_g_zoom', items: [
+                { id: 'zoom_in', icon: 'zoom-in', k: 'rb_zoom_in', doc: 1, run: ev('trigger-zoom-in') },
+                { id: 'zoom_out', icon: 'zoom-out', k: 'rb_zoom_out', doc: 1, run: ev('trigger-zoom-out') },
+                { id: 'actual', icon: 'ratio', k: 'rb_actual_size', doc: 1, run: () => V().zoomPreset('page-actual') },
+                { id: 'fit_width', icon: 'move-horizontal', k: 'rb_fit_width', doc: 1, run: () => V().zoomPreset('page-width') },
+                { id: 'fit_page', icon: 'maximize', k: 'rb_fit_page', doc: 1, run: () => V().zoomPreset('page-fit') }] },
+            { k: 'rb_g_view', items: [I.vPdf, I.vBoth, I.vTrans] },
+            { k: 'rb_g_rotate', items: [I.rotL, I.rotR] },
+            { k: 'rb_g_translation', items: [{ ...I.trPage, big: 1 }, I.trAll, I.continuous, I.trRange] },
+            { k: 'rb_g_assistant', items: [{ ...I.askDoc, big: 1 }, I.summary] },
+        ] },
+        { id: 'translate', k: 'rb_tab_translate', groups: [
+            { k: 'rb_g_run', items: [{ ...I.trAll, big: 1 }, I.trPage, I.trRange, I.continuous] },
+            { k: 'rb_g_language', items: [
+                { id: 'lang', icon: 'globe', k: 'rb_target_lang', menu: (c) => c.langMenu(), label: (c) => c.langLabel() },
+                { id: 'refs', icon: 'book-open', k: 'rb_translate_refs', run: () => RT.toggleReferences(), on: () => store('reader').translateRefs },
+                I.hover] },
+            { k: 'rb_g_engine', items: [
+                { id: 'engine', icon: 'sliders-horizontal', k: 'rb_engine', run: (c) => c.triggerAction('show-trans-settings') },
+                { id: 'keys', icon: 'key-round', k: 'rb_api_keys', run: (c) => c.triggerAction('show-api-config') },
+                { id: 'ollama', icon: 'cpu', k: 'rb_local_model', run: (c) => c.triggerAction('show-api-config') }] },
+            { k: 'rb_g_glossary', items: [I.glossary, I.tmx] },
+            { k: 'rb_g_export', items: [I.exportPdf, I.sbs] },
+            { k: 'rb_g_cache', items: [
+                { id: 'retranslate', icon: 'refresh-cw', k: 'rb_retranslate', soon: 1 },
+                { id: 'clear_cache', icon: 'eraser', k: 'rb_clear_cache', run: (c) => c.triggerAction('clear-cache') }] },
+        ] },
+        { id: 'annotate', k: 'rb_tab_annotate', groups: [
+            { k: 'rb_g_text', items: [
+                { id: 'highlight', icon: 'highlighter', k: 'rb_highlight', big: 1, doc: 1, run: sel('highlight') },
+                { id: 'underline', icon: 'underline', k: 'rb_underline', doc: 1, run: sel('underline') },
+                { id: 'strike', icon: 'strikethrough', k: 'rb_strike', doc: 1, run: sel('strike') },
+                { id: 'note', icon: 'sticky-note', k: 'rb_notes', doc: 1, run: panel('notes'), on: () => store('reader').panelOpen && store('reader').panelTab === 'notes' }] },
+            { k: 'rb_g_draw', items: [
+                { id: 'freetext', icon: 'type', k: 'rb_textbox', doc: 1, run: () => V().setEditor('freetext'), on: () => store('viewer').editor === 'freetext' },
+                { id: 'ink', icon: 'pen-line', k: 'rb_pen', doc: 1, run: () => V().setEditor('ink'), on: () => store('viewer').editor === 'ink' },
+                { id: 'stamp', icon: 'stamp', k: 'rb_image', doc: 1, run: () => V().setEditor('stamp'), on: () => store('viewer').editor === 'stamp' },
+                { id: 'color', icon: 'pencil', k: 'rb_color', doc: 1, menu: (c) => c.colorMenu(), swatch: () => store('viewer').color },
+                { id: 'shapes', icon: 'shapes', k: 'rb_shapes', soon: 1 }] },
+            { k: 'rb_g_sign', items: [
+                { id: 'signature', icon: 'signature', k: 'rb_signature', big: 1, doc: 1, run: () => V().setEditor('signature'), on: () => store('viewer').editor === 'signature' },
+                { id: 'form', icon: 'clipboard-list', k: 'rb_fill_form', doc: 1, run: (c) => window.showToast(c.t('rb_form_hint'), 'info', 6000) }] },
+            { k: 'rb_g_save', items: [{ ...I.saveAnnot, big: 1 },
+                { id: 'undo', icon: 'undo-2', k: 'rb_undo', doc: 1, run: () => V().undo() }] },
+            { k: 'rb_g_copy', items: [
+                { id: 'clean_copy', icon: 'copy', k: 'rb_clean_copy', doc: 1, run: sel('copy') },
+                { id: 'cite', icon: 'quote', k: 'rb_cite', doc: 1, run: sel('cite') },
+                I.pageImg] },
+            { k: 'rb_g_export', items: [I.marksPdf, I.notesMd] },
+        ] },
+        { id: 'view', k: 'rb_tab_view', groups: [
+            { k: 'rb_g_layout', items: [
+                { id: 'single', icon: 'file', k: 'rb_single_page', doc: 1, run: () => { V().setSpread('none'); V().setScroll('page'); },
+                  on: () => store('viewer').scroll === 'page' && store('viewer').spread === 'none' },
+                { id: 'scroll', icon: 'gallery-vertical', k: 'rb_continuous_scroll', doc: 1, run: () => { V().setSpread('none'); V().setScroll('vertical'); },
+                  on: () => store('viewer').scroll === 'vertical' && store('viewer').spread === 'none' },
+                { id: 'two', icon: 'book-open', k: 'rb_two_pages', doc: 1, run: () => { V().setScroll('vertical'); V().setSpread('odd'); },
+                  on: () => store('viewer').spread !== 'none' }] },
+            { k: 'rb_g_views', items: [I.vPdf, I.vBoth, I.vTrans] },
+            { k: 'rb_g_reading', items: [I.night,
+                { id: 'fullscreen', icon: 'expand', k: 'rb_fullscreen', run: (c) => c.toggleFullscreen(), on: (c) => c.isFullscreen },
+                I.hover] },
+            { k: 'rb_g_panels', items: [
+                { id: 'thumbs', icon: 'layout-grid', k: 'rb_thumbnails', doc: 1, run: () => V().toggleThumbnails(), on: () => store('viewer').thumbs },
+                { id: 'toc', icon: 'list-tree', k: 'rb_toc', doc: 1, run: panel('toc'), on: () => store('reader').panelOpen && store('reader').panelTab === 'toc' },
+                { id: 'side', icon: 'panel-right', k: 'rb_ai_panel', doc: 1, run: () => store('reader').togglePanel(), on: () => store('reader').panelOpen },
+                { id: 'progress', icon: 'activity', k: 'rb_progress', run: (c) => c.toggleProgressPanel(), on: (c) => c.showProgressPanel }] },
+            { k: 'rb_g_theme', items: [
+                { id: 'light', icon: 'sun', k: 'rb_light', run: () => store('theme').set('light'), on: () => store('theme').mode === 'light' },
+                { id: 'dark', icon: 'moon', k: 'rb_dark', run: () => store('theme').set('dark'), on: () => store('theme').mode === 'dark' },
+                { id: 'system', icon: 'monitor', k: 'rb_system', run: () => store('theme').set('system'), on: () => store('theme').mode === 'system' }] },
+        ] },
+        { id: 'ai', k: 'rb_tab_ai', groups: [
+            { k: 'rb_g_document', items: [{ ...I.askDoc, big: 1 }, I.summary,
+                { id: 'doc_glossary', icon: 'book-a', k: 'rb_doc_glossary', doc: 1, run: panel('glossary') }] },
+            { k: 'rb_g_passage', items: [
+                { id: 'explain', icon: 'lightbulb', k: 'rb_explain', doc: 1, run: sel('explain') },
+                { id: 'discuss', icon: 'messages-square', k: 'rb_discuss', doc: 1, run: sel('chat') },
+                { id: 'translate_sel', icon: 'languages', k: 'rb_translate_sel', doc: 1, run: sel('translate') }] },
+            { k: 'rb_g_voice', items: [
+                { id: 'read_aloud', icon: 'volume-2', k: 'rb_read_aloud', doc: 1, run: (c) => c.readAloud(), on: (c) => c.speaking },
+                { id: 'dictate', icon: 'mic', k: 'rb_dictate', soon: 1 }] },
+            { k: 'rb_g_library', items: [{ id: 'multi', icon: 'library', k: 'rb_multi_docs', soon: 1 }] },
+            { k: 'rb_g_agent', items: [
+                { id: 'agent', icon: 'bot', k: 'rb_agent', soon: 1 },
+                { id: 'compare', icon: 'git-compare', k: 'rb_compare', soon: 1 },
+                { id: 'synthesis', icon: 'pen-tool', k: 'rb_synthesis', soon: 1 }] },
+        ] },
+        { id: 'tools', k: 'rb_tab_tools', groups: [
+            { k: 'rb_g_search', items: [
+                { id: 'search', icon: 'search', k: 'rb_search', big: 1, doc: 1, run: search },
+                { id: 'palette', icon: 'command', k: 'rb_all_commands', run: () => RT.palette.open() }] },
+            { k: 'rb_g_capture', items: [I.snapshot, I.pageImg, I.tpageImg] },
+            { k: 'rb_g_extract', items: [I.jsonMd, I.tables, I.figures, I.chunks] },
+            { k: 'rb_g_pages', items: [
+                { id: 'extract_pages', icon: 'scissors', k: 'rb_extract_pages', soon: 1 },
+                { id: 'merge', icon: 'combine', k: 'rb_merge', soon: 1 },
+                I.rotR] },
+            { k: 'rb_g_scans', items: [{ id: 'ocr', icon: 'scan-text', k: 'rb_ocr', soon: 1 }] },
+            { k: 'rb_g_settings', items: [
+                { id: 'prefs', icon: 'settings', k: 'rb_preferences', run: ev('open-preferences', {}) },
+                { id: 'app_lang', icon: 'languages', k: 'rb_app_lang', menu: (c) => c.appLangMenu() },
+                { id: 'classic', icon: 'app-window', k: 'rb_classic_titlebar', run: (c) => c.toggleClassicTitlebar(),
+                  on: (c) => c.win.classic, hide: (c) => c.win.platform !== 'windows' },
+                I.shortcuts] },
+        ] },
+        { id: 'help', k: 'rb_tab_help', groups: [
+            { k: 'rb_g_learn', items: [I.shortcuts,
+                { id: 'docs', icon: 'book', k: 'rb_documentation', run: () => api().open_external_link('https://perfectwin7777.github.io/RockTranslate/') },
+                { id: 'tour', icon: 'graduation-cap', k: 'rb_tour', soon: 1 }] },
+            { k: 'rb_g_community', items: [
+                { id: 'issues', icon: 'bug', k: 'rb_report_issue', run: () => api().open_external_link('https://github.com/PerfectWin7777/RockTranslate/issues') },
+                { id: 'source', icon: 'git-branch', k: 'rb_source', run: () => api().open_external_link('https://github.com/PerfectWin7777/RockTranslate') },
+                { id: 'website', icon: 'globe', k: 'rb_website', run: () => api().open_external_link('https://perfectwin7777.github.io/RockTranslate/') }] },
+            { k: 'rb_g_about', items: [
+                { id: 'about', icon: 'info', k: 'rb_about', big: 1, run: (c) => c.triggerAction('show-about') },
+                { id: 'updates', icon: 'rocket', k: 'rb_updates', soon: 1 }] },
+        ] },
+    ];
+    window.RT_RIBBON = RT_RIBBON;
+
+    /** Every runnable ribbon command, for the command palette (deduplicated). */
+    window.RT_RIBBON_COMMANDS = function (c) {
+        const seen = new Set(), out = [];
+        RT_RIBBON.forEach((tab) => tab.groups.forEach((g) => g.items.forEach((it) => {
+            if (seen.has(it.id) || it.soon || !it.run || (it.hide && it.hide(c))) return;
+            seen.add(it.id);
+            out.push({ id: 'rb-' + it.id, label: c.itemLabel(it), tab: c.t(tab.k), doc: !!it.doc, run: () => c.run(it) });
+        })));
+        return out;
+    };
+
+    // ── Alpine component: the menubar controller plus ribbon & window state ──
+    window.ribbonController = function () {
+        const c = menubarController();
+        const baseInit = c.init;
+        const pref = (k, d) => { try { const v = localStorage.getItem('rt-ribbon-' + k); return v === null ? d : v; } catch (e) { return d; } };
+        const setPref = (k, v) => { try { localStorage.setItem('rt-ribbon-' + k, v); } catch (e) { } };
+
+        return Object.assign(c, {
+            tabs: RT_RIBBON,
+            tab: pref('tab', 'home'),
+            collapsed: pref('collapsed', '0') === '1',
+            peek: false,                 // collapsed ribbon shown over the page after a tab click
+            openMenu: null,              // id of the open dropdown item
+            menuPos: { left: 0, top: 0 },
+            speaking: false,
+            win: { custom: false, maximized: false, platform: '', classic: false },
+
+            init() {
+                baseInit.call(this);
+                window.RT_EXTRA_COMMANDS = () => RT_RIBBON_COMMANDS(this).filter((x) => !x.doc || this.docOpen());
+                window.addEventListener('rt-window-state', (e) => { if (e.detail) Object.assign(this.win, e.detail); this.syncHeight(); });
+                rtBridge.whenReady(async () => {
+                    try {
+                        const st = await api().get_window_state();
+                        if (st) Object.assign(this.win, st);
+                    } catch (e) { }
+                    this.syncHeight();
+                });
+                window.addEventListener('trigger-close-all-menus', () => { this.openMenu = null; this.peek = false; });
+                window.addEventListener('keydown', (e) => {
+                    if (e.key === 'Escape') { this.openMenu = null; this.peek = false; }
+                    // Ctrl+P prints the original, Ctrl+F1 folds the ribbon (Office habit)
+                    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'p') {
+                        e.preventDefault(); if (RT.docOpen()) RT.viewer.print();
+                    }
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'F1') { e.preventDefault(); this.toggleCollapsed(); }
+                });
+                this.syncHeight();
+            },
+
+            t(key, vars) { return Alpine.store('i18n').translate(key, vars || {}); },
+            docOpen() { return !!(Alpine.store('reader') && Alpine.store('reader').activePath); },
+
+            // ── tabs ──
+            selectTab(id) {
+                this.openMenu = null;
+                if (this.collapsed) { this.peek = !(this.peek && this.tab === id); }
+                this.tab = id; setPref('tab', id);
+            },
+            toggleCollapsed() {
+                this.collapsed = !this.collapsed; this.peek = false; this.openMenu = null;
+                setPref('collapsed', this.collapsed ? '1' : '0');
+                this.syncHeight();
+            },
+            ribbonVisible() { return !this.collapsed || this.peek; },
+            currentGroups() { const t = this.tabs.find((x) => x.id === this.tab) || this.tabs[1]; return t.groups; },
+            // The layout height under the bar (the peeked ribbon floats over the page)
+            syncHeight() {
+                const h = 40 + (this.collapsed ? 0 : 92);
+                document.documentElement.style.setProperty('--rt-menubar-h', h + 'px');
+                document.documentElement.classList.toggle('rt-custom-titlebar', !!this.win.custom);
+                setTimeout(() => { try { RT.pdfFrame().contentWindow.dispatchEvent(new Event('resize')); } catch (e) { } }, 220);
+            },
+
+            // ── items ──
+            itemLabel(it) { return it.label ? it.label(this) : this.t(it.k); },
+            itemTitle(it) {
+                const base = this.itemLabel(it);
+                if (it.soon) return base + ' · ' + this.t('rb_soon_badge');
+                if (it.doc && !this.docOpen()) return base + ' · ' + this.t('rb_open_first');
+                return base;
+            },
+            isOn(it) { try { return !!(it.on && it.on(this)); } catch (e) { return false; } },
+            isOff(it) {
+                if (it.soon) return false;          // planned items stay clickable: they explain themselves
+                if (it.doc && !this.docOpen()) return true;
+                try { return !!(it.off && it.off(this)); } catch (e) { return false; }
+            },
+            isHidden(it) { try { return !!(it.hide && it.hide(this)); } catch (e) { return false; } },
+            run(it, evt) {
+                if (it.soon) { window.showToast(this.t('rb_soon_toast', { name: this.t(it.k) }), 'info', 4000); return; }
+                if (this.isOff(it)) return;
+                if (it.menu) { this.toggleMenu2(it, evt); return; }
+                this.openMenu = null; this.peek = false;
+                try { it.run(this); } catch (e) { console.error('[Ribbon]', it.id, e); }
+            },
+            toggleMenu2(it, evt) {
+                if (this.openMenu === it.id) { this.openMenu = null; return; }
+                const b = evt && evt.currentTarget ? evt.currentTarget.getBoundingClientRect() : { left: 100, bottom: 120 };
+                this.menuPos = { left: Math.min(b.left, window.innerWidth - 240), top: b.bottom + 4 };
+                this.openMenu = it.id;
+            },
+            menuEntries() {
+                let found = null;
+                this.tabs.forEach((t) => t.groups.forEach((g) => g.items.forEach((it) => { if (it.id === this.openMenu) found = it; })));
+                return found && found.menu ? found.menu(this) : [];
+            },
+            runEntry(entry) { this.openMenu = null; this.peek = false; if (entry && entry.run) entry.run(); },
+
+            recentMenu() {
+                const list = (this.recentFiles || []).slice(0, 12).map((f) => ({ label: f.name, title: f.path, run: () => this.loadRecentFile(f.path) }));
+                if (!list.length) return [{ label: this.t('item_no_recent'), disabled: true }];
+                return list.concat([{ divider: true }, { label: this.t('item_clear_history'), run: () => this.clearHistory() }]);
+            },
+            langMenu() { return LANGS.map(([name, code]) => ({ label: name, on: this.targetLang === code, run: () => this.setTargetLanguage(code) })); },
+            langLabel() { const l = LANGS.find(([, code]) => code === this.targetLang); return l ? l[0] : this.targetLang; },
+            appLangMenu() { return APP_LANGS.map(([name, code]) => ({ label: name, on: Alpine.store('i18n').locale === code, run: () => this.setAppLanguage(code) })); },
+            colorMenu() {
+                return PEN_COLORS.map(([col, k]) => ({ label: this.t(k), color: col, on: Alpine.store('viewer').color === col, run: () => RT.viewer.setColor(col) }));
+            },
+
+            // ── voice ──
+            async readAloud() {
+                if (!window.speechSynthesis) { window.showToast(this.t('rd_speak_unavailable'), 'error'); return; }
+                if (this.speaking) { window.speechSynthesis.cancel(); this.speaking = false; return; }
+                let text = '';
+                [RT.pdfFrame(), RT.htmlFrame()].some((f) => {
+                    try { text = String(f.contentWindow.getSelection() || '').trim(); } catch (e) { }
+                    return !!text;
+                });
+                if (!text) { window.showToast(this.t('rd_select_first'), 'info'); return; }
+                const u = new SpeechSynthesisUtterance(text.slice(0, 6000));
+                u.onend = u.onerror = () => { this.speaking = false; };
+                this.speaking = true;
+                window.speechSynthesis.speak(u);
+            },
+
+            // ── search box (title bar) ──
+            openSearch() { RT.palette.open(); },
+
+            // ── window (Windows custom title bar) ──
+            winMinimize() { api() && api().window_minimize(); },
+            async winToggleMax() {
+                if (!api()) return;
+                const st = await api().window_toggle_maximize();
+                if (st) Object.assign(this.win, st);
+            },
+            winClose() { api() && api().window_close(); },
+            // The system move loop swallows the mouse-up, so the browser may never see a
+            // dblclick: two mouse-downs close in time and place count as one.
+            _lastDown: { t: 0, x: 0, y: 0 },
+            _lastToggle: 0,
+            _onBar(e) { return !e.target.closest('button, input, a, .rt-tb-search, .rt-tb-tab, .rt-tb-model, .rt-winctl'); },
+            dragStart(e) {
+                if (!this.win.custom || e.button !== 0 || !this._onBar(e)) return;
+                const now = Date.now(), d = this._lastDown;
+                const second = now - d.t < 450 && Math.abs(e.screenX - d.x) < 6 && Math.abs(e.screenY - d.y) < 6;
+                this._lastDown = { t: second ? 0 : now, x: e.screenX, y: e.screenY };
+                if (second || e.detail >= 2) { this._lastToggle = now; this.winToggleMax(); return; }
+                api() && api().window_start_drag();
+            },
+            dragDouble(e) {
+                if (!this.win.custom || !this._onBar(e)) return;
+                if (Date.now() - this._lastToggle < 600) return;   // already handled on mouse-down
+                this._lastToggle = Date.now();
+                this.winToggleMax();
+            },
+            resizeStart(edge, e) {
+                if (!this.win.custom || this.win.maximized || e.button !== 0) return;
+                e.preventDefault();
+                api() && api().window_start_resize(edge);
+            },
+            async toggleClassicTitlebar() {
+                const want = !this.win.classic;
+                const st = await api().set_classic_titlebar(want);
+                if (!st) return;
+                Object.assign(this.win, st);
+                this.syncHeight();
+                // The switch normally applies at once; if not, it applies at the next start
+                if (st.custom === want) window.showToast(this.t('rb_classic_restart'), 'info', 6000);
+            },
+        });
+    };
+})();

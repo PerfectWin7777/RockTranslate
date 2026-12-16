@@ -168,9 +168,16 @@ def main() -> None:
         
         def reveal_main_window():
             try:
+                # Windows: the HTML title bar (ribbon tabs + window buttons)
+                # replaces the system caption; any failure keeps the caption.
+                try:
+                    api._setup_custom_titlebar()
+                except Exception as e:
+                    logger.warning(f"Custom title bar skipped: {e}")
                 splash.destroy()
                 window.show()
                 window.maximize()
+                api._push_window_state()
                 logger.info("Workspace viewport successfully rendered. Splash screen closed.")
             except Exception as e:
                 logger.error(f"Error transferring focus from splash screen: {e}")
@@ -210,6 +217,12 @@ def main() -> None:
         threading.Thread(target=warm_llm_library, name="rocktranslate-llm-warmup", daemon=True).start()
 
     window.events.loaded += on_window_loaded
+
+    # Maximize / restore icon of the HTML title bar
+    for _evt in ("maximized", "restored", "minimized"):
+        _event = getattr(window.events, _evt, None)
+        if _event is not None:
+            _event += lambda *_a: api._push_window_state()
 
     # Documents given on the command line, then those sent by later launches
     def open_documents(documents) -> None:

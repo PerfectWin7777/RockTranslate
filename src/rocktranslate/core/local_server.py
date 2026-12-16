@@ -40,6 +40,10 @@ _CONTENT_TYPES = {
     ".htm": "text/html; charset=utf-8",
     ".css": "text/css; charset=utf-8",
     ".js": "application/javascript; charset=utf-8",
+    ".mjs": "application/javascript; charset=utf-8",
+    ".json": "application/json; charset=utf-8",
+    ".ftl": "text/plain; charset=utf-8",
+    ".wasm": "application/wasm",
     ".png": "image/png",
     ".jpg": "image/jpeg",
     ".jpeg": "image/jpeg",
@@ -100,6 +104,13 @@ def _make_handler(directory: str, port: int):
 
         def log_message(self, format: str, *args) -> None:  # noqa: A002
             pass  # keep the console quiet; errors are logged explicitly
+
+        def guess_type(self, path) -> str:
+            # pdf.js 6 ships ES modules (.mjs) and WebAssembly: with the nosniff
+            # header a wrong type (Windows registry, old mimetypes tables)
+            # would block the viewer, so the known types win.
+            ext = os.path.splitext(str(path))[1].lower()
+            return _CONTENT_TYPES.get(ext) or super().guess_type(path)
 
         def _host_ok(self) -> bool:
             return (self.headers.get("Host") or "") in allowed_hosts

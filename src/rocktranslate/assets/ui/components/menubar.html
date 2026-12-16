@@ -1,533 +1,103 @@
-<!-- 
-  RockTranslate — Desktop Menu Bar Component (With Hover-Switch UX)
+<!--
+  RockTranslate — Title bar + ribbon (2.09)
   Path: src/rocktranslate/assets/ui/components/menubar.html
-  
-  Renders the complete visual navigation dropdown grids, checks, and hover metrics.
+
+  Row 1 (40px): logo, ribbon tabs, command search, active model and, when the
+  window draws its own title bar (Windows), minimize / maximize / close.
+  Row 2 (92px): the commands of the active tab, from js/ribbon.js (RT_RIBBON).
+  The empty parts of row 1 move the window; a double-click maximizes it.
 -->
-<div id="menubar-container" x-data="menubarController()" @click.away="closeAll()" @click.self="closeAll()">
+<div id="menubar-container" class="rt-chrome-bar" x-data="ribbonController()"
+    :class="{ 'is-custom': win.custom, 'is-max': win.maximized, 'is-collapsed': collapsed, 'is-peek': peek }"
+    @click.away="openMenu = null; peek = false">
 
-    <!-- LEFT ALIGNED MENUS -->
-    <div class="menu-left-items">
+    <!-- top edge: resize from the title bar row (the native frame handles the other edges) -->
+    <div class="rt-tb-resize" x-show="win.custom && !win.maximized" @mousedown="resizeStart('top', $event)"></div>
 
-        <!-- ── 1. FILE MENU ── -->
-        <div class="menu-item" :class="{ 'active': activeMenu === 'file' }" @click="toggleMenu('file')"
-            @mouseenter="hoverMenu('file')">
-            <span x-text="$store.i18n.translate('menu_file')"></span>
-
-            <div class="dropdown-menu" x-show="activeMenu === 'file'" @click.stop x-cloak>
-                <div class="dropdown-item" @click="triggerAction('open-pdf')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_open')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+O</span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }"
-                    @click="isDocumentLoaded() && triggerAction('close-doc')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_close')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }"
-                    @click="isDocumentLoaded() && triggerAction('export-pdf')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_export')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+S</span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }"
-                    @click="isDocumentLoaded() && triggerAction('export-pdf-direct')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_export_direct')"></span>
-                    </span>
-                </div>
-
-                <div class="dropdown-divider"></div>
-
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }"
-                    @click="isDocumentLoaded() && triggerAction('show-properties')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_properties')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+D</span>
-                </div>
-
-                <div class="dropdown-divider"></div>
-
-                <!-- Cascading Recent Files Submenu -->
-                <div class="dropdown-item dropdown-submenu">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_recent')"></span>
-                    </span>
-                    <span>▶</span>
-
-                    <div class="dropdown-menu-sub-recent-files">
-                        <template x-if="recentFiles.length === 0">
-                            <div class="dropdown-item disabled" x-text="$store.i18n.translate('item_no_recent')"></div>
-                        </template>
-                        <template x-for="file in recentFiles" :key="file.path">
-                            <div class="dropdown-item" @click="loadRecentFile(file.path)">
-                                <span class="dropdown-label" :title="file.path" x-text="file.name"></span>
-                            </div>
-                        </template>
-                        <template x-if="recentFiles.length > 0">
-                            <div>
-                                <div class="dropdown-divider"></div>
-                                <div class="dropdown-item" @click="clearHistory()">
-                                    <span class="dropdown-label font-bold"
-                                        x-text="$store.i18n.translate('item_clear_history')"></span>
-                                </div>
-                            </div>
-                        </template>
-                    </div>
-                </div>
-
-                <div class="dropdown-divider"></div>
-
-                <div class="dropdown-item" @click="quitApplication()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_quit')"></span>
-                    </span>
-                </div>
-            </div>
+    <!-- ── Row 1: title bar ── -->
+    <div class="rt-titlebar" @mousedown="dragStart($event)" @dblclick="dragDouble($event)">
+        <div class="rt-tb-logo" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="18" height="18"><rect x="2" y="2" width="20" height="20" rx="6" fill="var(--rt-accent)"/><path d="M7 16.5 10.6 7h2.8l3.6 9.5h-2.6l-.7-2H10.3l-.7 2H7Zm3.9-4.3h2.2L12 9.1l-1.1 3.1Z" fill="#fff"/></svg>
         </div>
 
-        <!-- ── 2. TRANSLATION MENU ── -->
-        <div class="menu-item" :class="{ 'active': activeMenu === 'trans' }" @click="toggleMenu('trans'); RT.refreshReferencesSetting()"
-            @mouseenter="hoverMenu('trans')">
-            <span x-text="$store.i18n.translate('menu_translation')"></span>
+        <nav class="rt-tb-tabs" role="tablist">
+            <template x-for="tb in tabs" :key="tb.id">
+                <button type="button" class="rt-tb-tab" role="tab" :aria-selected="tab === tb.id"
+                    :class="{ 'active': tab === tb.id && ribbonVisible(), 'current': tab === tb.id }"
+                    :data-tab="tb.id" @click="selectTab(tb.id)" @dblclick.stop="toggleCollapsed()" x-text="t(tb.k)"></button>
+            </template>
+        </nav>
 
-            <div class="dropdown-menu" x-show="activeMenu === 'trans'" @click.stop x-cloak>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }"
-                    @click="isDocumentLoaded() && triggerAction('toggle-translation')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span
-                            x-text="$store.trans.running ? $store.i18n.translate('item_stop_trans') : $store.i18n.translate('item_start_trans')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+Enter</span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }"
-                    @click="isDocumentLoaded() && triggerAction('toggle-translation-range')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_trans_range')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+Shift+Enter</span>
-                </div>
-                <div class="dropdown-item" @click="RT.toggleReferences(); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark" x-text="$store.reader.translateRefs ? '✓' : ''"></span>
-                        <span x-text="$store.i18n.translate('rd_translate_refs_menu')"></span>
-                    </span>
-                </div>
+        <div class="rt-tb-drag"></div>
 
-                <div class="dropdown-divider"></div>
+        <button type="button" class="rt-tb-search" @click="openSearch()" :title="t('rb_search_hint')">
+            <span data-icon="search"></span>
+            <span class="rt-tb-search-text" x-text="t('rb_search_placeholder')"></span>
+            <kbd>Ctrl+K</kbd>
+        </button>
 
-                <div class="dropdown-item" @click="triggerAction('show-api-config')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_api_config')"></span>
-                    </span>
-                </div>
+        <div class="rt-tb-drag"></div>
 
-                <!-- Cascading Target Language Submenu -->
-                <div class="dropdown-item dropdown-submenu">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_target_lang')"></span>
-                    </span>
-                    <span>▶</span>
+        <button type="button" class="rt-tb-model" :class="{ 'ok': apiState.active }"
+            @click="triggerAction('show-api-config')" :title="getModelIndicatorText()">
+            <span class="rt-tb-dot"></span><span x-text="apiState.model"></span>
+        </button>
 
-                    <div class="dropdown-menu-sub" style="max-height: 280px; overflow-y: auto;">
-                        <template x-for="[code, name] in [
-                            ['Français', 'French'], ['Español', 'Spanish'], ['English', 'English'],
-                            ['Deutsch', 'German'], ['العربية', 'Arabic'], ['中文', 'Chinese (Simplified)'],
-                            ['Português', 'Portuguese'], ['Italiano', 'Italian'], ['日本語', 'Japanese'], ['Русский', 'Russian']
-                        ]" :key="code">
-                            <div class="dropdown-item" @click="setTargetLanguage(name)">
-                                <span class="dropdown-label">
-                                    <span class="dropdown-checkmark" x-text="targetLang === name ? '✓' : ''"></span>
-                                    <span x-text="code"></span>
-                                </span>
-                            </div>
-                        </template>
-                    </div>
-                </div>
-            </div>
-        </div>
+        <button type="button" class="rt-tb-fold" @click="toggleCollapsed()"
+            :title="t(collapsed ? 'rb_expand' : 'rb_collapse') + ' (Ctrl+F1)'">
+            <span :data-icon="collapsed ? 'chevron-down' : 'chevron-up'"></span>
+        </button>
 
-        <!-- ── 3. VIEW MENU ── -->
-        <div class="menu-item" :class="{ 'active': activeMenu === 'view' }" @click="toggleMenu('view')"
-            @mouseenter="hoverMenu('view')">
-            <span x-text="$store.i18n.translate('menu_view')"></span>
-
-            <div class="dropdown-menu" x-show="activeMenu === 'view'" @click.stop x-cloak>
-                <div class="dropdown-item" @click="triggerAction('zoom-in')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_zoom_in')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+=</span>
-                </div>
-                <div class="dropdown-item" @click="triggerAction('zoom-out')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_zoom_out')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+-</span>
-                </div>
-                <div class="dropdown-item" @click="triggerAction('zoom-reset')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_zoom_reset')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+0</span>
-                </div>
-
-                <div class="dropdown-divider"></div>
-
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }"
-                    @click="isDocumentLoaded() && $store.reader.togglePanel(); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark" x-text="$store.reader.panelOpen ? '✓' : ''"></span>
-                        <span x-text="$store.i18n.translate('rd_panel')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+B</span>
-                </div>
-                <div class="dropdown-item" @click="toggleProgressPanel(); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark" x-text="showProgressPanel ? '✓' : ''"></span>
-                        <span x-text="$store.i18n.translate('item_show_progress')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+Q</span>
-                </div>
-                <div class="dropdown-item" @click="toggleHoverOriginal(); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark" x-text="hoverOriginal ? '✓' : ''"></span>
-                        <span x-text="$store.i18n.translate('item_hover_original')"></span>
-                    </span>
-                    <span class="dropdown-shortcut" x-text="hoverOriginal ? '' : $store.i18n.translate('ctrl_hover')"></span>
-                </div>
-                <div class="dropdown-item" @click="toggleFullscreen(); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark" x-text="isFullscreen ? '✓' : ''"></span>
-                        <span x-text="$store.i18n.translate('item_fullscreen')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">F11</span>
-                </div>
-
-                <div class="dropdown-divider"></div>
-
-                <div class="dropdown-item" @click="$store.theme.set($store.theme.resolved === 'dark' ? 'light' : 'dark'); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark" x-text="$store.theme.resolved === 'dark' ? '✓' : ''"></span>
-                        <span x-text="$store.i18n.translate('item_theme_toggle')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+Shift+D</span>
-                </div>
-
-                <div class="dropdown-divider"></div>
-
-                <div class="dropdown-item" @click="setLayoutMode('both'); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark" x-text="layoutMode === 'both' ? '✓' : ''"></span>
-                        <span x-text="$store.i18n.translate('item_layout_both')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+3</span>
-                </div>
-                <div class="dropdown-item" @click="setLayoutMode('pdf_only'); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark" x-text="layoutMode === 'pdf_only' ? '✓' : ''"></span>
-                        <span x-text="$store.i18n.translate('item_layout_pdf')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+1</span>
-                </div>
-                <div class="dropdown-item" @click="setLayoutMode('trans_only'); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark" x-text="layoutMode === 'trans_only' ? '✓' : ''"></span>
-                        <span x-text="$store.i18n.translate('item_layout_trans')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+2</span>
-                </div>
-            </div>
-        </div>
-
-        <!-- ── 3b. TOOLS MENU (reader features) ── -->
-        <div class="menu-item" :class="{ 'active': activeMenu === 'tools' }" @click="toggleMenu('tools')"
-            @mouseenter="hoverMenu('tools')">
-            <span x-text="$store.i18n.translate('rd_menu')"></span>
-
-            <div class="dropdown-menu" x-show="activeMenu === 'tools'" @click.stop x-cloak>
-                <div class="dropdown-item" @click="(RT.palette.open()); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_palette')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+K</span>
-                </div>
-                <div class="dropdown-divider"></div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }" @click="isDocumentLoaded() && ($store.reader.togglePanel()); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark" x-text="$store.reader.panelOpen ? '✓' : ''"></span>
-                        <span x-text="$store.i18n.translate('rd_panel')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+B</span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }" @click="isDocumentLoaded() && (RT.commands().find(c => c.id === 'search').run()); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_search_doc')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+F</span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }" @click="isDocumentLoaded() && (RT.commands().find(c => c.id === 'ask').run()); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_ask_doc')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+J</span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }" @click="isDocumentLoaded() && ($store.reader.togglePanel('glossary')); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_tab_glossary')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-divider"></div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }" @click="isDocumentLoaded() && (RT.setContinuous(!$store.reader.continuous)); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark" x-text="$store.reader.continuous ? '✓' : ''"></span>
-                        <span x-text="$store.i18n.translate('rd_continuous')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }" @click="isDocumentLoaded() && (RT.setNight(!$store.reader.night)); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark" x-text="$store.reader.night ? '✓' : ''"></span>
-                        <span x-text="$store.i18n.translate('rd_night')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+Shift+N</span>
-                </div>
-                <div class="dropdown-divider"></div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }" @click="isDocumentLoaded() && (RT.startSnapshot('original')); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_snapshot')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+Shift+S</span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }" @click="isDocumentLoaded() && (RT.copyOriginalPage()); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_page_image')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }" @click="isDocumentLoaded() && (RT.copyTranslatedPage()); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_trans_page_image')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-divider"></div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }" @click="isDocumentLoaded() && (window.pywebview.api.export_side_by_side()); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_sbs')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }" @click="isDocumentLoaded() && (window.dispatchEvent(new CustomEvent('reader-export-notes'))); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_export_notes')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }"
-                    @click="isDocumentLoaded() && RT.api().export_tmx(); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_export_tmx')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-item" :class="{ 'disabled': !isDocumentLoaded() }"
-                    @click="isDocumentLoaded() && RT.api().export_highlights_pdf(); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_export_highlights')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-item" @click="(RT.commands().find(c => c.id === 'open-link').run()); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_open_link')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-divider"></div>
-                <div class="dropdown-item" @click="(RT.toast($store.i18n.translate('rd_shortcut_list'), 'info', 12000)); closeAll()">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('rd_shortcuts')"></span>
-                    </span>
-                </div>
-            </div>
-        </div>
-
-        <!-- ── 4. SETTINGS MENU ── -->
-        <div class="menu-item" :class="{ 'active': activeMenu === 'settings' }" @click="toggleMenu('settings')"
-            @mouseenter="hoverMenu('settings')">
-            <span x-text="$store.i18n.translate('menu_settings')"></span>
-
-            <div class="dropdown-menu" x-show="activeMenu === 'settings'" @click.stop x-cloak>
-                <div class="dropdown-item" @click="closeAll(); window.dispatchEvent(new CustomEvent('open-preferences', { detail: {} }))">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('prefs_menu_item')"></span>
-                    </span>
-                    <span class="dropdown-shortcut">Ctrl+,</span>
-                </div>
-                <div class="dropdown-divider"></div>
-                <div class="dropdown-item" @click="triggerAction('show-trans-settings')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_trans_engine')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-item" @click="triggerAction('show-system-settings')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_system_settings')"></span>
-                    </span>
-                </div>
-
-                <div class="dropdown-divider"></div>
-
-                <!-- Cascading Application Language Submenu -->
-                <div class="dropdown-item dropdown-submenu">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_app_lang')"></span>
-                    </span>
-                    <span>▶</span>
-
-                    <div class="dropdown-menu-sub">
-                        <template x-for="[name, code] in [
-                            ['English', 'en'], ['Français', 'fr'], ['Español', 'es'], ['Deutsch', 'de']
-                        ]" :key="code">
-                            <div class="dropdown-item" @click="setAppLanguage(code)">
-                                <span class="dropdown-label">
-                                    <span class="dropdown-checkmark"
-                                        x-text="$store.i18n.locale === code ? '✓' : ''"></span>
-                                    <span x-text="name"></span>
-                                </span>
-                            </div>
-                        </template>
-                    </div>
-                </div>
-
-                <div class="dropdown-divider"></div>
-
-                <div class="dropdown-item" @click="triggerAction('clear-cache')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_clear_cache')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-item" @click="triggerAction('reset-settings')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_reset_settings')"></span>
-                    </span>
-                </div>
-            </div>
-        </div>
-
-        <!-- ── 5. HELP MENU ── -->
-        <div class="menu-item" :class="{ 'active': activeMenu === 'help' }" @click="toggleMenu('help')"
-            @mouseenter="hoverMenu('help')">
-            <span x-text="$store.i18n.translate('menu_help')"></span>
-
-            <div class="dropdown-menu" x-show="activeMenu === 'help'" @click.stop x-cloak>
-                <div class="dropdown-item" @click="triggerAction('show-about')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_about')"></span>
-                    </span>
-                </div>
-
-                <div class="dropdown-divider"></div>
-
-                <div class="dropdown-item" @click="window.pywebview.api.open_external_link('https://perfectwin7777.github.io/RockTranslate/')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_website')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-item" @click="window.open('https://github.com/PerfectWin7777/RockTranslate')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_github')"></span>
-                    </span>
-                </div>
-                <div class="dropdown-item"
-                    @click="window.open('https://github.com/PerfectWin7777/RockTranslate/issues')">
-                    <span class="dropdown-label">
-                        <span class="dropdown-checkmark"></span>
-                        <span x-text="$store.i18n.translate('item_issues')"></span>
-                    </span>
-                </div>
-            </div>
-        </div>
-
-    </div>
-
-    <!-- QUICK ACTIONS TOOLBAR (fills the right side of the menu bar) -->
-    <div class="menu-right">
-        <div class="rt-toolbar" role="toolbar" @click.stop>
-            <div class="tb-group tb-file">
-            <button type="button" class="tb-btn"  :title="$store.i18n.translate('tb_open')" @click="$dispatch('trigger-file-picker')"><span data-icon="folder-open"></span></button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :title="$store.i18n.translate('tb_export')" @click="triggerAction('export-pdf-direct')"><span data-icon="file-down"></span></button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :title="$store.i18n.translate('tb_sbs')" @click="RT.api() && RT.api().export_side_by_side()"><span data-icon="columns-2"></span></button>
-            </div>
-            <div class="tb-group tb-trans">
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :class="{ 'on': $store.trans.running }"
-                :title="$store.i18n.translate($store.trans.running ? 'tb_stop' : 'tb_translate')"
-                @click="$dispatch('trigger-toggle-translation')">
-                <span data-icon="languages" x-show="!$store.trans.running"></span>
-                <span data-icon="square" x-show="$store.trans.running"></span>
+        <div class="rt-winctl" x-show="win.custom" x-cloak>
+            <button type="button" class="rt-wc" @click="winMinimize()" :title="t('rb_win_minimize')" tabindex="-1">
+                <svg viewBox="0 0 10 10" width="10" height="10"><path d="M0 5h10" stroke="currentColor" stroke-width="1"/></svg>
             </button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :title="$store.i18n.translate('tb_translate_page')" @click="RT.translatePages([$store.reader.currentPage - 1], true)"><span data-icon="file-text"></span></button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :title="$store.i18n.translate('tb_range')" @click="triggerAction('toggle-translation-range')"><span data-icon="files"></span></button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :class="{ 'on': $store.reader.continuous }" :title="$store.i18n.translate('tb_continuous')" @click="RT.setContinuous(!$store.reader.continuous)"><span data-icon="repeat"></span></button>
-            </div>
-            <div class="tb-group tb-view">
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :class="{ 'on': $store.reader.layout === 'pdf_only' }" :title="$store.i18n.translate('tb_view_pdf')" @click="$dispatch('trigger-layout-change', { mode: 'pdf_only' })"><span data-icon="file"></span></button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :class="{ 'on': $store.reader.layout === 'both' }" :title="$store.i18n.translate('tb_view_both')" @click="$dispatch('trigger-layout-change', { mode: 'both' })"><span data-icon="columns-2"></span></button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :class="{ 'on': $store.reader.layout === 'trans_only' }" :title="$store.i18n.translate('tb_view_trans')" @click="$dispatch('trigger-layout-change', { mode: 'trans_only' })"><span data-icon="languages"></span></button>
-            </div>
-            <div class="tb-group tb-rotate">
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :title="$store.i18n.translate('tb_rotate_left')" @click="RT.rotate(-90)"><span data-icon="rotate-ccw"></span></button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :title="$store.i18n.translate('tb_rotate_right')" @click="RT.rotate(90)"><span data-icon="rotate-cw"></span></button>
-                <span class="tb-badge" x-show="$store.reader.rotation" x-text="$store.reader.rotation + '°'"
-                    :title="$store.i18n.translate('tb_rotated', { deg: $store.reader.rotation })"></span>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :title="$store.i18n.translate('tb_zoom_out')" @click="$dispatch('trigger-zoom-out')"><span data-icon="zoom-out"></span></button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :title="$store.i18n.translate('tb_zoom_in')" @click="$dispatch('trigger-zoom-in')"><span data-icon="zoom-in"></span></button>
-            </div>
-            <div class="tb-group tb-read">
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :class="{ 'on': $store.reader.night }" :title="$store.i18n.translate('tb_night')" @click="RT.setNight(!$store.reader.night)"><span data-icon="moon"></span></button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :class="{ 'on': $store.reader.panelOpen }" :title="$store.i18n.translate('tb_panel')" @click="$store.reader.togglePanel()"><span data-icon="panel-right"></span></button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :title="$store.i18n.translate('tb_search')" @click="RT.palette.close(); $store.reader.panelOpen = false; $store.reader.togglePanel('search'); setTimeout(() => window.dispatchEvent(new CustomEvent('reader-focus-search')), 80)"><span data-icon="search"></span></button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :title="$store.i18n.translate('tb_ask')" @click="$store.reader.panelOpen = false; $store.reader.togglePanel('ask'); setTimeout(() => window.dispatchEvent(new CustomEvent('reader-focus-ask')), 80)"><span data-icon="message-circle-question"></span></button>
-            <button type="button" class="tb-btn" :disabled="!$store.reader.activePath" :title="$store.i18n.translate('tb_snapshot')" @click="RT.startSnapshot('original')"><span data-icon="scan"></span></button>
-            <button type="button" class="tb-btn"  :title="$store.i18n.translate('tb_palette')" @click="RT.palette.open()"><span data-icon="command"></span></button>
-            </div>
+            <button type="button" class="rt-wc" @click="winToggleMax()" :title="t(win.maximized ? 'rb_win_restore' : 'rb_win_maximize')" tabindex="-1">
+                <svg x-show="!win.maximized" viewBox="0 0 10 10" width="10" height="10"><rect x=".5" y=".5" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1"/></svg>
+                <svg x-show="win.maximized" viewBox="0 0 10 10" width="10" height="10"><path d="M2.5 2.5V.5h7v7h-2M.5 2.5h7v7h-7z" fill="none" stroke="currentColor" stroke-width="1"/></svg>
+            </button>
+            <button type="button" class="rt-wc rt-wc-close" @click="winClose()" :title="t('rb_win_close')" tabindex="-1">
+                <svg viewBox="0 0 10 10" width="10" height="10"><path d="M.5.5l9 9M9.5.5l-9 9" stroke="currentColor" stroke-width="1"/></svg>
+            </button>
         </div>
-        <!-- RIGHT ALIGNED MODEL STATUS INDICATOR -->
-        <div class="menu-model-indicator" x-text="getModelIndicatorText()"></div>
     </div>
 
+    <!-- ── Row 2: ribbon ── -->
+    <div class="rt-ribbon" x-show="ribbonVisible()" role="toolbar" @click.stop>
+        <template x-for="(g, gi) in currentGroups()" :key="tab + '-' + gi">
+            <div class="rt-rb-group" x-show="g.items.some(it => !isHidden(it))">
+                <div class="rt-rb-items">
+                    <template x-for="it in g.items" :key="it.id">
+                        <button type="button" class="rt-rb-btn" x-show="!isHidden(it)"
+                            :class="{ 'big': it.big, 'on': isOn(it), 'soon': it.soon, 'has-menu': it.menu, 'open': openMenu === it.id }"
+                            :disabled="isOff(it)" :title="itemTitle(it)" :data-rb="it.id"
+                            @click="run(it, $event)">
+                            <span class="rt-rb-ic" :data-icon="it.icon"></span>
+                            <span class="rt-rb-label" x-text="itemLabel(it)"></span>
+                            <span class="rt-rb-swatch" x-show="!!it.swatch" :style="it.swatch ? 'background:' + it.swatch() : ''"></span>
+                            <span class="rt-rb-soon" x-show="!!it.soon" x-text="t('rb_soon_badge')"></span>
+                            <span class="rt-rb-caret" x-show="!!it.menu" data-icon="chevron-down"></span>
+                        </button>
+                    </template>
+                </div>
+                <div class="rt-rb-gname" x-text="t(g.k)"></div>
+            </div>
+        </template>
+    </div>
+
+    <!-- dropdown of a ribbon item (recent files, language, colour…) -->
+    <div class="rt-rb-menu rt-pop" x-show="openMenu" x-cloak @click.stop
+        :style="'left:' + menuPos.left + 'px;top:' + menuPos.top + 'px'">
+        <template x-for="(e, i) in menuEntries()" :key="openMenu + '-' + i">
+            <div>
+                <div class="rt-rb-sep" x-show="e.divider"></div>
+                <div class="rt-rb-mi" x-show="!e.divider" :class="{ 'on': e.on, 'disabled': e.disabled }"
+                    :title="e.title || ''" @click="!e.disabled && runEntry(e)">
+                    <span class="rt-rb-check" x-text="e.on ? '✓' : ''"></span>
+                    <span class="rt-rb-color" x-show="e.color" :style="e.color ? 'background:' + e.color : ''"></span>
+                    <span x-text="e.label"></span>
+                </div>
+            </div>
+        </template>
+    </div>
 </div>

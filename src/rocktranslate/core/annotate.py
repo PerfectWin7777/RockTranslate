@@ -62,11 +62,16 @@ def _quads(page: Any, rects: Iterable[Sequence[float]]) -> Tuple[List[float], Tu
     return quads, (min(xs), min(ys), max(xs), max(ys))
 
 
+# Reader mark kinds -> PDF text-markup annotation subtypes
+_MARKUP_SUBTYPES = {"highlight": "/Highlight", "underline": "/Underline", "strike": "/StrikeOut"}
+
+
 def write_highlights(pdf_in: str, pdf_out: str, highlights: Iterable[Dict[str, Any]],
                      password: Optional[str] = None, author: str = "RockTranslate") -> int:
     """
     Copies `pdf_in` to `pdf_out` with one /Highlight annotation per highlight.
-    Highlights: {page (1-based), rects [[x, y, w, h], ...], color '#rrggbb', note, text}.
+    Highlights: {page (1-based), rects [[x, y, w, h], ...], color '#rrggbb', note, text,
+    kind 'highlight' | 'underline' | 'strike' (default highlight)}.
     Returns the number of annotations written.
     """
     reader = PdfReader(pdf_in)
@@ -83,6 +88,10 @@ def write_highlights(pdf_in: str, pdf_out: str, highlights: Iterable[Dict[str, A
         quads, rect = _quads(page, rects)
         annotation = Highlight(rect=rect, quad_points=ArrayObject(FloatObject(v) for v in quads),
                                highlight_color=_color(item.get("color", "")))
+        # Same text-markup dictionary (QuadPoints, C), other subtype
+        kind = str(item.get("kind") or "highlight")
+        if kind in _MARKUP_SUBTYPES:
+            annotation[NameObject("/Subtype")] = NameObject(_MARKUP_SUBTYPES[kind])
         note = str(item.get("note") or "").strip()
         if note:
             annotation[NameObject("/Contents")] = TextStringObject(note)

@@ -254,7 +254,7 @@ def check_and_download_pdfjs(assets_dir: str = DEFAULT_ASSETS_DIR) -> Optional[s
         
     pdfjs_dir: str = os.path.join(assets_dir, "pdfjs")
     local_viewer: str = os.path.join(pdfjs_dir, "web", "viewer.html")
-    local_core: str = os.path.join(pdfjs_dir, "build", "pdf.js")
+    local_core: str = os.path.join(pdfjs_dir, "build", "pdf.mjs")
 
     # The viewer is useless without the core bundle it loads from ../build/
     if os.path.exists(local_viewer) and os.path.exists(local_core):

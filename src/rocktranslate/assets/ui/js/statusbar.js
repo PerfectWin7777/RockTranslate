@@ -106,6 +106,14 @@ function statusbarController() {
                 this.updateZoom();
             });
 
+            // Fit presets (page width, whole page...) computed by the PDF viewer
+            window.addEventListener('trigger-zoom-set', (e) => {
+                const pct = e.detail && Number(e.detail.percent);
+                if (!pct) return;
+                this.zoomPercent = Math.round(pct);
+                this.updateZoom();
+            });
+
             // Dispatch the initial zoom (100%: both panes at the PDF's natural size)
             this.$nextTick(() => this.updateZoom());
         },

@@ -69,8 +69,9 @@ jobs:
           required = [
               "rocktranslate/assets/ui/index.html",
               "rocktranslate/assets/ui/js/theme.js",
-              "rocktranslate/assets/pdfjs/build/pdf.js",
-              "rocktranslate/assets/pdfjs/build/pdf.worker.js",
+              "rocktranslate/assets/pdfjs/build/pdf.mjs",
+              "rocktranslate/assets/pdfjs/build/pdf.worker.mjs",
+              "rocktranslate/assets/pdfjs/web/viewer.mjs",
               "rocktranslate/assets/pdfjs/web/viewer.html",
               "rocktranslate/core/geometry.py",
           ]

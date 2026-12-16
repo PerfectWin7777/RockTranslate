@@ -130,6 +130,13 @@ function sidePanel() {
             window.addEventListener('reader-focus-search', () => this.$nextTick(() => this.$refs.search && this.$refs.search.focus()));
             window.addEventListener('reader-focus-ask', () => this.$nextTick(() => this.$refs.ask && this.$refs.ask.focus()));
             window.addEventListener('reader-export-notes', () => this.exportNotes());
+            // Question typed elsewhere (title-bar search, ribbon "Summarize")
+            window.addEventListener('reader-ask-question', (e) => {
+                const q = e.detail && String(e.detail.q || '').trim();
+                if (!q) return;
+                this.question = q;
+                this.$nextTick(() => this.ask());
+            });
             const app = RT.app();
             if (app && app.pdfDocument) load();
         },

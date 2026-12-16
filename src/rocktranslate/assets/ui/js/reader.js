@@ -382,8 +382,10 @@
             const where = sel.pageNumber ? `, p. ${sel.pageNumber}` : '';
             const ref = c && c.short ? ` (${c.short}${where})` : (where ? ` (${where.slice(2)})` : '');
             RT.copyText(`“${clean}”${ref}${c && c.doi ? ` https://doi.org/${c.doi}` : ''}`);
-        } else if (act === 'highlight') addHighlight(sel);
+        } else if (act === 'highlight' || act === 'underline' || act === 'strike') addHighlight(sel, act);
     }
+    RT.runOnSelection = runOnSelection;
+    RT.hasSelection = () => !!selection;
 
     // ── Bubble (streamed answer) ─────────────────────────────────────────────
     let bubble = null, bubbleReq = null;
@@ -1160,8 +1162,8 @@
 
     // ── Highlights and notes (original pane) ────────────────────────────────
     const HL_COLORS = ['#ffe066', '#9be7a1', '#9ccfff', '#ffb3c7'];
-    function addHighlight(sel) {
-        if (sel.side !== 'original' || !sel.pageEl) return;
+    function addHighlight(sel, kind) {
+        if (sel.side !== 'original' || !sel.pageEl) { RT.toast(RT.t('rb_select_original'), 'info'); return; }
         const pr = sel.pageEl.getBoundingClientRect();
         // Stored as fractions of the page in its normal orientation (whatever the toolbar rotation)
         const turn = RT.rotation ? RT.rotation() : 0;
@@ -1170,7 +1172,9 @@
         if (!rects.length) return;
         const store = RT.store();
         const item = { id: 'h' + Date.now().toString(36), page: sel.pageNumber, rects, text: sel.text.replace(/\s+/g, ' ').trim(),
-                       color: HL_COLORS[0], note: '', created: new Date().toISOString() };
+                       color: kind === 'underline' ? '#2f6fde' : kind === 'strike' ? '#d92d20' : HL_COLORS[0],
+                       kind: kind === 'underline' || kind === 'strike' ? kind : 'highlight',
+                       note: '', created: new Date().toISOString() };
         store.highlights = store.highlights.concat([item]);
         RT.saveHighlights();
         try { sel.frame.contentDocument.getSelection().removeAllRanges(); } catch (e) { }
@@ -1205,6 +1209,22 @@
         if (d === 270) return [y, 1 - x - w, h, w];
         return [x, y, w, h];
     }
+    /**
+     * Look of one mark: a translucent box (highlight), a line under the text
+     * (underline) or through it (strike). `turn` is the page rotation: the
+     * line follows the text direction.
+     */
+    function markStyle(h, turn) {
+        const kind = h.kind || 'highlight';
+        if (kind === 'highlight') return { background: h.color, opacity: '0.38', mixBlendMode: 'multiply', borderRadius: '2px' };
+        const d = ((turn % 360) + 360) % 360, sideways = d === 90 || d === 270;
+        if (kind === 'underline') {
+            const side = { 0: 'borderBottom', 90: 'borderLeft', 180: 'borderTop', 270: 'borderRight' }[d] || 'borderBottom';
+            return { [side]: `2px solid ${h.color}`, opacity: '0.9' };
+        }
+        const c = h.color;
+        return { opacity: '0.9', background: `linear-gradient(${sideways ? 'to right' : 'to bottom'}, transparent calc(50% - 1px), ${c} calc(50% - 1px), ${c} calc(50% + 1px), transparent calc(50% + 1px))` };
+    }
     function renderHighlights(pageNumber) {
         renderTranslatedHighlights(pageNumber);
         try {
@@ -1216,8 +1236,7 @@
                 h.rects.map((r) => rotateFraction(r, turn)).forEach(([x, y, w, hh]) => {
                     const d = doc.createElement('div'); d.className = 'rt-hl'; d.dataset.id = h.id;
                     Object.assign(d.style, { position: 'absolute', left: (x * 100) + '%', top: (y * 100) + '%', width: (w * 100) + '%',
-                        height: (hh * 100) + '%', background: h.color, opacity: '0.38', mixBlendMode: 'multiply',
-                        pointerEvents: 'none', zIndex: '1', borderRadius: '2px' });
+                        height: (hh * 100) + '%', pointerEvents: 'none', zIndex: '1' }, markStyle(h, turn));
                     pageEl.appendChild(d);
                 });
             });
@@ -1236,8 +1255,7 @@
                 h.rects.forEach(([x, y, w, hh]) => {
                     const d = doc.createElement('div'); d.className = 'rt-hl'; d.dataset.id = h.id;
                     Object.assign(d.style, { position: 'absolute', left: (x * 100) + '%', top: (y * 100) + '%', width: (w * 100) + '%',
-                        height: (hh * 100) + '%', background: h.color, opacity: '0.38', mixBlendMode: 'multiply',
-                        pointerEvents: 'none', zIndex: '5', borderRadius: '2px' });
+                        height: (hh * 100) + '%', pointerEvents: 'none', zIndex: '5' }, markStyle(h, 0));
                     host.appendChild(d);
                 });
             });
@@ -1495,11 +1513,24 @@
         function render(q) {
             const fold = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
             const words = fold(q || '').split(/\s+/).filter(Boolean);
-            items = commands().filter((c) => words.every((w) => fold(c.label).includes(w)));
+            // Base commands, then the ribbon's (title bar search), without duplicate labels
+            const seen = new Set(), all = [];
+            commands().concat(window.RT_EXTRA_COMMANDS ? window.RT_EXTRA_COMMANDS() : []).forEach((c) => {
+                const key = fold(c.label); if (seen.has(key)) return; seen.add(key); all.push(c);
+            });
+            items = all.filter((c) => words.every((w) => fold(c.label + ' ' + (c.tab || '')).includes(w)));
+            // A free question goes to the document assistant
+            if (q && q.trim().length > 2 && RT.docOpen()) {
+                const question = q.trim();
+                items.push({ id: 'ask-ai', label: RT.t('rb_ask_ai', { q: question }), sc: 'Enter', run: () => {
+                    const s = RT.store(); s.panelOpen = false; s.togglePanel('ask');
+                    setTimeout(() => window.dispatchEvent(new CustomEvent('reader-ask-question', { detail: { q: question } })), 60);
+                } });
+            }
             active = Math.min(active, Math.max(0, items.length - 1));
             el.querySelector('.rt-pal-list').innerHTML = items.map((c, i) =>
                 `<div class="rt-pal-item${i === active ? ' active' : ''}" data-i="${i}"><span>${RT.esc(c.label)}</span>` +
-                `<span class="rt-sc">${RT.esc(c.sc || '')}</span></div>`).join('');
+                `<span class="rt-sc">${RT.esc(c.sc || c.tab || '')}</span></div>`).join('');
         }
         function close() { if (el) el.style.display = 'none'; }
         function run(i) { const c = items[i]; close(); if (c) setTimeout(c.run, 10); }

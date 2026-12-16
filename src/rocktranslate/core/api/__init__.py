@@ -14,3 +14,5 @@ from .config_api import ConfigApiMixin
 from .translation_api import TranslationApiMixin
 from .preferences_api import PreferencesApiMixin
 from .reader_api import ReaderApiMixin
+from .window_api import WindowApiMixin
+from .tools_api import ToolsApiMixin

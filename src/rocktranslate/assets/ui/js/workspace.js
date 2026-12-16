@@ -185,8 +185,8 @@ function workspaceController() {
             // Format served file URLs safely to maintain Same-Origin alignment (prevents CORS crashes)
             const fileUrl = `${origin}/local-file?t=${window.rtSessionToken()}&path=${encodeURIComponent(this.$data.activeFilePath)}`;
 
-            // Load left iframe with PDF.js viewer and completely hide the top toolbar/navpanes
-            pdfFrame.src = `${pdfjsViewer}?file=${encodeURIComponent(fileUrl)}#toolbar=0&navpanes=0&pagemode=none`;
+            // Load left iframe with the PDF.js viewer (its toolbar is hidden by js/pdfviewer.js)
+            pdfFrame.src = `${pdfjsViewer}?file=${encodeURIComponent(fileUrl)}#pagemode=none`;
 
             // Apply current active zoom factor immediately on load
             this.applyZoom(this.zoomFactor);
@@ -393,6 +393,9 @@ function workspaceController() {
                     }
                 });
 
+                // One pagechanging listener per viewer load (the poll below runs
+                // until the document is parsed, and used to add one per tick).
+                let pageListener = false;
                 const checkInterval = setInterval(() => {
                     try {
                         if (iframeWin.PDFViewerApplication && iframeWin.PDFViewerApplication.eventBus) {
@@ -401,7 +404,8 @@ function workspaceController() {
                                 self.isPDFLoaded = true;
                                 iframeWin.PDFViewerApplication.pdfViewer.currentScaleValue = self.zoomFactor;
                             }
-
+                            if (pageListener) return;
+                            pageListener = true;
                             iframeWin.PDFViewerApplication.eventBus.on('pagechanging', (evt) => {
                                 const pageIndex = evt.pageNumber - 1; // 0-based index
                                 if (pageIndex !== self.lastSyncedPage && !self.isSyncing && self.isPDFLoaded) {

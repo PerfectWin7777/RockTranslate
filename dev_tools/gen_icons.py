@@ -22,6 +22,11 @@ key-round keyboard languages lightbulb link list-tree loader-circle log-out mess
 message-circle-question messages-square mic mic-off monitor-cog moon mouse-pointer-2 notebook-pen panel-right
 pencil printer quote refresh-cw repeat rotate-ccw rotate-cw scan search send settings sliders-horizontal square
 square-stop sun-moon trash trash-2 type user volume-2 x zoom-in zoom-out bug
+app-window blocks book chevron-down chevron-left chevron-right chevron-up chevrons-left chevrons-right
+circle-help clipboard-list combine cpu eye file-braces file-stack gallery-vertical git-compare graduation-cap hand
+hash images layout-grid library list-checks maximize maximize-2 minus move-horizontal pen-line pen-tool play ratio
+rocket save scan-text scissors scroll-text shapes signature sparkles square-dashed-mouse-pointer stamp sticky-note
+strikethrough sun monitor table text-cursor text-select underline undo-2
 """.split()))
 
 

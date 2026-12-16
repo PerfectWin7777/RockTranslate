@@ -39,8 +39,10 @@ else:
 
 
 # Remote URLs for automatic dependency downloads
+# pdf.js: the "legacy" build runs in older system webviews too (macOS, GTK).
+PDFJS_VERSION: Final[str] = "6.5.438"
 PDFJS_DOWNLOAD_URL: Final[str] = (
-    "https://github.com/mozilla/pdf.js/releases/download/v3.11.174/pdfjs-3.11.174-dist.zip"
+    "https://github.com/mozilla/pdf.js/releases/download/v6.5.438/pdfjs-6.5.438-legacy-dist.zip"
 )
 
 # Native 64-bit Windows build of pdf2htmlEX 0.18.8.rc1, produced by this
