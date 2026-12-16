@@ -137,7 +137,7 @@ T = {
 "rb_translate_sel": ("Translate selection","Traduire la sélection","Traducir selección","Auswahl übersetzen"),
 "rb_read_aloud": ("Read aloud","Lire à voix haute","Leer en voz alta","Vorlesen"),
 "rb_dictate": ("Dictate","Dicter","Dictar","Diktieren"),
-"rb_multi_docs": ("Ask several PDFs","Interroger plusieurs PDF","Preguntar a varios PDF","Mehrere PDFs fragen"),
+"rb_multi_docs": ("Ask several PDFs","Interroger des PDF","Varios PDF","Mehrere PDFs"),
 "rb_compare": ("Compare","Comparer","Comparar","Vergleichen"),
 "rb_synthesis": ("Synthesis","Synthèse","Síntesis","Synthese"),
 "rb_search": ("Search","Rechercher","Buscar","Suchen"),

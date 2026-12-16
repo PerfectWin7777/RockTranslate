@@ -97,7 +97,6 @@
             { k: 'rb_g_export', items: [{ ...I.exportPdf, big: 1 },
                 { id: 'export_browser', icon: 'globe', k: 'rb_export_browser', doc: 1, run: (c) => c.triggerAction('export-pdf') },
                 I.sbs, I.notesMd, I.tmx, I.marksPdf] },
-            { k: 'rb_g_extract', items: [I.jsonMd, I.tables, I.figures, I.chunks] },
             { k: 'rb_g_print', items: [{ ...I.print, big: 1 }] },
             { k: 'rb_g_system', items: [
                 { id: 'default_reader', icon: 'app-window', k: 'rb_default_reader', run: (c) => c.makeDefaultReader(),
