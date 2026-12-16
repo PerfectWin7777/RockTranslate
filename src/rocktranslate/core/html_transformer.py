@@ -496,7 +496,7 @@ _MAPSTO_RE = re.compile(r"(?<![0-9])7\s?→")
 
 # Bump whenever instrument_html output changes: cached workspaces built by an
 # older pipeline are then re-instrumented from the cached raw HTML.
-PIPELINE_VERSION = 39
+PIPELINE_VERSION = 42
 
 
 def parse_font_sizes(soup: BeautifulSoup) -> Dict[str, float]:
@@ -546,6 +546,10 @@ _LIST_START_RE = re.compile(r"^\s*(?:[•●▪◦·∙‣\-–—]|\(?\d{1,2}[.
 # "[12] ..." starts a new entry only inside a reference list (a citation at
 # the start of a prose line, e.g. "[36] to show ...", must not break the paragraph)
 _REF_START_RE = re.compile(r"^\s*\[\d+\]\s")
+# A table cell's next line: goes on with a lowercase word or a number, and
+# both lines are plain words (no address, link or formula sign).
+_CELL_GOES_ON_RE = re.compile(r"[a-zà-ÿ0-9(]")
+_CELL_TEXT_RE = re.compile(r"[\w ,.;'’()\-–]+")
 
 
 def group_lines_into_paragraphs(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[List[Dict[str, Any]]]:
@@ -621,6 +625,19 @@ def _group_measured(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[
         if _HYPHEN_SPLIT_END.search(prev_text) and _LOWER_START.match(text):
             block["flow"] = True
             return True
+        # Table cell written on several lines ("Used to represent compromises"
+        # + "between the preference values ..."): both lines are narrow, sit
+        # beside other cells of their table row, and the next one goes on with
+        # a lowercase word or a number. Cells are ragged and short, so the
+        # heading and paragraph-end rules below would cut them into one
+        # segment per line, each fitted to its own size.
+        # The cell's last lines may stand alone below its neighbours, so only
+        # its first line needs a neighbour cell; every line must be narrow.
+        if (in_table_cell(block["lines"][0]) and narrow(line)
+                and _CELL_GOES_ON_RE.match(text) and _CELL_TEXT_RE.fullmatch(prev_text)
+                and _CELL_TEXT_RE.fullmatch(text)):
+            block["cell"] = True
+            return True
         if len(block["lines"]) == 1 and not hanging:
             prev_text = texts.get(prev["spans"][0][0], "").strip()
             if re.fullmatch(r"<color_[0-9a-fA-F]{6}>.*</color_[0-9a-fA-F]{6}>", prev_text) and not re.match(r"<color_", text.strip()):
@@ -683,6 +700,29 @@ def _group_measured(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[
             parts.append("".join(texts.get(g, "") for g, _ in piece["spans"]))
         return " ".join(parts)
 
+    def narrow(row: Dict[str, Any]) -> bool:
+        return row["end"] - row["x"] <= 22.0 * row["em"]
+
+    def in_table_cell(row: Dict[str, Any]) -> bool:
+        """A narrow row with another cell of the same table row beside it."""
+        if "cell_row" in row:
+            return row["cell_row"]
+        em = row["em"]
+        height = row["bottom"] - row["top"]
+        found = False
+        if narrow(row):
+            for other in rows:
+                if other is row:
+                    continue
+                overlap = min(other["bottom"], row["bottom"]) - max(other["top"], row["top"])
+                if overlap < 0.5 * min(height, other["bottom"] - other["top"]):
+                    continue
+                if other["x"] >= row["end"] + 0.8 * em or other["end"] <= row["x"] - 0.8 * em:
+                    found = True
+                    break
+        row["cell_row"] = found
+        return found
+
     # A row opened by a lone symbol (a bullet "•", often in its own font, size
     # and color): the symbol keeps its original rendering and the text after it
     # carries the row. Used as the row's slot, the bullet's line would lend its
@@ -743,7 +783,7 @@ def _group_measured(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[
         lens = sorted(_visual_len(l, texts) for l in para)
         # Short lines are kept for flowing text proven by hyphen splits (narrow
         # captions); table columns of short cells have none and stay lines.
-        if lens[len(lens) // 2] >= 30 or (b.get("flow") and len(para) >= 3):
+        if lens[len(lens) // 2] >= 30 or (b.get("flow") and len(para) >= 3) or b.get("cell"):
             prose.append(para)
     return prose
 
@@ -2109,10 +2149,13 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 // A lone line ("Within each layer ..., we have" before an equation)
                 // may grow into the free room on its right instead of shrinking
                 // a longer translation into its original width. Measured once,
-                // on the original layout. Lines holding several segments
-                // (table rows) keep their width.
+                // on the original layout. In a line holding several segments
+                // (a table row "1   Equal"), only its LAST segment may grow, up
+                // to the next cell: "Importance" no longer shrinks to the width
+                // of "Equal" while the cell's second line keeps full size.
                 if (!divT.hasAttribute('data-room')) {
-                    var lone = divT.querySelectorAll('span[data-trans-id]').length === 1;
+                    var segs = divT.querySelectorAll('span[data-trans-id]');
+                    var lone = segs.length === 1 || segs[segs.length - 1] === span;
                     divT.setAttribute('data-room', lone ? rtFreeRoomRight(divT) : 0);
                 }
 
