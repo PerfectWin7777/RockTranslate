@@ -1013,3 +1013,112 @@ def test_ocr_save_writes_a_readable_copy(tmp_path, monkeypatch):
     api._save_dialog = lambda name, types_: scan          # never over the original
     assert api.ocr_save({"0": [{"text": "x", "box": [0.1, 0.1, 0.5, 0.03]}]})["status"] == "error"
     assert toasts and toasts[-1][0] == "rd_hl_export_same_file"
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Offline OCR (PP-OCRv6 via onnxruntime, downloaded on demand)
+# ─────────────────────────────────────────────────────────────────────────────
+
+def test_ocr_local_wheel_matching(monkeypatch):
+    from rocktranslate.core import ocr_local
+    monkeypatch.setattr(ocr_local.sys, "platform", "win32")
+    monkeypatch.setattr(ocr_local.platform, "machine", lambda: "AMD64")
+    monkeypatch.setattr(ocr_local.sys, "version_info", (3, 12, 4, "final", 0))
+    rank = ocr_local.wheel_rank
+    assert rank("onnxruntime-1.32.0-cp312-cp312-win_amd64.whl") == 3
+    assert rank("onnxruntime-1.32.0-cp311-cp311-win_amd64.whl") is None
+    assert rank("onnxruntime-1.32.0-cp312-cp312-manylinux_2_28_x86_64.whl") is None
+    assert rank("numpy-2.5.5-cp312-cp312-win_arm64.whl") is None
+    assert rank("foo-1.0-cp39-abi3-win_amd64.whl") == 2
+    assert rank("foo-1.0-py3-none-any.whl") is None            # pure wheels are not runtimes here
+    monkeypatch.setattr(ocr_local.sys, "platform", "linux")
+    monkeypatch.setattr(ocr_local.platform, "machine", lambda: "x86_64")
+    monkeypatch.setattr(ocr_local.platform, "libc_ver", lambda: ("glibc", "2.31"))
+    assert rank("x-1-cp312-cp312-manylinux_2_28_x86_64.whl") == 3
+    assert rank("x-1-cp312-cp312-manylinux_2_34_x86_64.whl") is None   # needs a newer glibc
+    assert rank("x-1-cp312-cp312-manylinux2014_x86_64.manylinux_2_17_x86_64.whl") == 3
+
+
+def test_ocr_local_character_list_reads_quoted_items():
+    from rocktranslate.core.ocr_local import character_list
+    yml = ("Global:\n  model_name: rec\nPostProcess:\n  name: CTCLabelDecode\n  character_dict:\n"
+           "  - '!'\n  - '\"'\n  - ''''\n  - \\\n  - ':'\n  - a\n  - é\n  - '   '\n  - \"\\u00e0\"\n  - 😀\n"
+           "PreProcess:\n  - Other: 1\n")
+    assert character_list(yml) == ["!", '"', "'", "\\", ":", "a", "é", "   ", "à", "😀"]
+    assert character_list("Global:\n  x: 1\n") == []
+
+
+def test_ocr_local_regions_and_reading_order():
+    np = pytest.importorskip("numpy")
+    from rocktranslate.core.ocr_local import reading_order, text_regions
+    prob = np.zeros((60, 100))
+    prob[10:16, 5:40] = 0.9      # line 1
+    prob[10:16, 45:48] = 0.6     # touches nothing: its own region
+    prob[30:36, 5:20] = 0.8
+    prob[33:40, 18:30] = 0.8     # joined to the region above (L shape)
+    regions = sorted(text_regions(prob))
+    assert [(t, b, l, r) for t, b, l, r, _ in regions] == [(10, 16, 5, 40), (10, 16, 45, 48), (30, 40, 5, 30)]
+    assert regions[0][4] > 0.8
+    # two columns, a full-width title, then a table row read left to right
+    boxes = [(55, 100, 95, 110), (5, 100, 45, 110), (5, 10, 95, 20), (5, 120, 45, 130),
+             (55, 120, 70, 130), (75, 121, 95, 131)]
+    assert reading_order(boxes, 100) == [(5, 10, 95, 20), (5, 100, 45, 110), (5, 120, 45, 130),
+                                         (55, 100, 95, 110), (55, 120, 70, 130), (75, 121, 95, 131)]
+
+
+def test_ocr_local_download_is_checked_and_atomic(tmp_path, monkeypatch):
+    import hashlib
+    import zipfile
+    from rocktranslate.core import ocr_local
+    monkeypatch.setattr(ocr_local, "ocr_dir", lambda: str(tmp_path / "ocr"))
+    src = tmp_path / "src"; src.mkdir()
+    files = {}
+    for name, data in (("det.onnx", b"D" * 1000), ("rec.onnx", b"R" * 3000), ("rec.yml", b"x: 1\n"), ("det.yml", b"y: 1\n")):
+        (src / name).write_bytes(data)
+        files[name] = data
+    wheel = src / "fakert-1.0-cp312-cp312-win_amd64.whl"
+    with zipfile.ZipFile(wheel, "w") as z:
+        z.writestr("fakert/__init__.py", "VALUE = 7\n")
+    entry = lambda name, kind="model": {"kind": kind, "name": name, "file": name, "url": (src / name).as_uri(),
+                                        "bytes": (src / name).stat().st_size,
+                                        "sha256": hashlib.sha256((src / name).read_bytes()).hexdigest()}
+    plan = {"files": [entry(n) for n in files] + [entry(wheel.name, "wheel")]}
+    plan["bytes"] = sum(f["bytes"] for f in plan["files"])
+    seen = []
+    res = ocr_local.download("small", lambda d, t: seen.append((d, t)), plan=plan)
+    assert res["bytes"] == plan["bytes"] and seen[-1] == (plan["bytes"], plan["bytes"])
+    assert ocr_local.model_installed("small")
+    assert (tmp_path / "ocr" / "site" / "fakert" / "__init__.py").exists()
+    assert not any(p.name.startswith(".download") for p in (tmp_path / "ocr").iterdir())
+    # a corrupted file: nothing of the medium model is kept
+    bad = dict(plan, files=[dict(entry("rec.onnx"), sha256="0" * 64)])
+    with pytest.raises(IOError):
+        ocr_local.download("medium", lambda d, t: None, plan=bad)
+    assert not ocr_local.model_installed("medium") and not (tmp_path / "ocr" / "medium").exists()
+    # a wheel that writes outside its folder is refused
+    evil = src / "evil-1.0-cp312-cp312-win_amd64.whl"
+    with zipfile.ZipFile(evil, "w") as z:
+        z.writestr("../../escaped.py", "x = 1\n")
+    with pytest.raises(IOError):
+        ocr_local.download("tiny", lambda d, t: None, plan={"files": [entry(evil.name, "wheel")], "bytes": 0})
+    assert not (tmp_path / "escaped.py").exists() and not (tmp_path / "ocr" / "escaped.py").exists()
+    assert ocr_local.delete_model("small") and not ocr_local.model_installed("small")
+    assert not (tmp_path / "ocr" / "site").exists()          # no model left: the runtime goes too
+
+
+def test_ocr_local_api_checks_its_input(monkeypatch):
+    from rocktranslate.core import ocr_local
+    from rocktranslate.core.api.ocr_api import OcrApiMixin
+    api = OcrApiMixin()
+    assert api.ocr_read_page_local(0, "AAAA", 2, 2, "huge")["error"] == "unknown_model"
+    assert api.ocr_read_page_local(0, "!!", 2, 2, "small")["error"] == "bad_image"
+    monkeypatch.setattr(ocr_local, "model_installed", lambda size: False)
+    assert api.ocr_read_page_local(0, base64_of(b"\x00" * 4), 2, 2, "small")["error"] == "model_missing"
+    assert api.ocr_read_page_local(0, base64_of(b"\x00" * 3), 2, 2, "small")["error"] in ("bad_image", "model_missing")
+    assert api.ocr_download_plan("huge")["error"] == "unknown_model"
+    assert api.ocr_delete_model("huge")["error"] == "unknown_model"
+
+
+def base64_of(data):
+    import base64
+    return base64.b64encode(data).decode("ascii")

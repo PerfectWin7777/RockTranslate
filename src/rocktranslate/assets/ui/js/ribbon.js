@@ -211,6 +211,9 @@
                 { id: 'extract_pages', icon: 'scissors', k: 'rb_extract_pages', doc: 1, run: (c) => c.extractPages() },
                 { id: 'merge', icon: 'combine', k: 'rb_merge', run: (c) => c.mergePdfs() },
                 I.rotR] },
+            { k: 'rb_g_scans', items: [
+                { id: 'ocr', icon: 'scan-text', k: 'rb_ocr', big: 1, doc: 1, run: () => window.RT_OCR && RT_OCR.readCurrent() },
+                { id: 'ocr_engine', icon: 'sliders-horizontal', k: 'rb_ocr_engine', doc: 1, run: () => window.RT_OCR && RT_OCR.openEngines() }] },
             { k: 'rb_g_settings', items: [
                 { id: 'prefs', icon: 'settings', k: 'rb_preferences', run: ev('open-preferences', {}) },
                 { id: 'app_lang', icon: 'languages', k: 'rb_app_lang', menu: (c) => c.appLangMenu() },

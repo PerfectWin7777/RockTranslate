@@ -6,8 +6,10 @@
  * searched nor translated. When the page shown in the original pane is one,
  * a banner offers to read it:
  *   1. the page is rendered by PDF.js to a canvas (about 2000 px high);
- *   2. the image goes to the user's own AI provider (a vision model,
- *      core/ocr_llm.py), which returns each printed line and its box;
+ *   2. the image is read by the engine the user chose: their own AI provider
+ *      (a vision model, core/ocr_llm.py) or an offline PP-OCRv6 model they
+ *      downloaded from the engine panel (core/ocr_local.py); both return each
+ *      printed line and its box;
  *   3. each box is fitted to the ink of the line on that same canvas
  *      (model boxes are only roughly placed);
  *   4. once the pages are read, a copy of the PDF is saved with an
@@ -173,7 +175,7 @@
     }
 
     function money(v) {
-        try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 3 }).format(v || 0); }
+        try { return new Intl.NumberFormat(locale(), { style: 'currency', currency: 'USD', maximumFractionDigits: 3 }).format(v || 0); }
         catch (e) { return '$' + (v || 0).toFixed(3); }
     }
 
@@ -200,6 +202,8 @@
             '<span class="rt-ocr-msg">' + esc(t('rd_ocr_banner')) + '</span>' +
             '<button class="rt-ocr-main" data-act="page">' + esc(t('rd_ocr_read_page')) + '</button>' +
             (allCount > 1 ? '<button data-act="all">' + esc(t('rd_ocr_read_all', { n: allCount })) + '</button>' : '') +
+            '<button class="rt-ocr-engine" data-act="engines" title="' + esc(t('rd_ocr_engines_title')) + '">' +
+                esc(t('rd_ocr_engine', { name: engineLabel(engineChoice) })) + icon('chevron-down') + '</button>' +
             '<button class="rt-ocr-x" data-act="close" title="' + esc(t('rd_ocr_hide')) + '">' + icon('x') + '</button>';
         bind(el);
     }
@@ -215,7 +219,8 @@
         const el = banner(); if (!el) return;
         el.innerHTML =
             '<span class="rt-ocr-icon">' + icon('scan-text') + '</span>' +
-            '<span class="rt-ocr-msg">' + esc(t('rd_ocr_ready', { pages: state.read.size, lines: state.lines, cost: money(state.cost) })) + '</span>' +
+            '<span class="rt-ocr-msg">' + esc(t('rd_ocr_ready', { pages: state.read.size, lines: state.lines,
+                cost: state.cost > 0 ? money(state.cost) : t('rd_ocr_free') })) + '</span>' +
             '<button class="rt-ocr-main" data-act="save">' + esc(t('rd_ocr_save')) + '</button>' +
             '<button class="rt-ocr-x" data-act="close" title="' + esc(t('rd_ocr_hide')) + '">' + icon('x') + '</button>';
         bind(el);
@@ -225,22 +230,231 @@
     }
 
     async function act(what) {
-        if (what === 'close') { state.dismissed = true; hideBanner(); return; }
+        if (what === 'close') { state.dismissed = true; hideBanner(); hidePanel(); return; }
+        if (what === 'engines') { togglePanel(); return; }
         if (what === 'stop') { state.stop = true; return; }
         if (what === 'save') { save(); return; }
         if (what === 'page') { const p = (app().page || 1) - 1; readPages([p]); return; }
         if (what === 'all') { readPages(await scannedPages()); }
     }
 
-    // ── Reading ─────────────────────────────────────────────────────────────
-    async function readPages(indices) {
-        const bridge = api(); if (!bridge || state.busy || !indices.length) return;
-        const engines = await bridge.ocr_engines();
-        if (!engines || !engines.ai) {
-            toast(t('rd_ocr_no_key'), 'warning', 8000);
+    // ── Engines: the user's AI key, or an offline model ────────────────────
+    const SIZES = ['tiny', 'small', 'medium'];
+    const ENGINE_KEY = 'rt-ocr-engine';
+    let engines = null;           // last answer of ocr_engines()
+    let engineChoice = null;      // 'ai' | 'tiny' | 'small' | 'medium' | null
+    let pending = null;           // pages to read once an engine is chosen
+    const dl = { size: null, step: null, plan: null, done: 0, total: 0 };  // download in the panel
+
+    function installed(size) {
+        const local = engines && engines.local;
+        return !!(local && local.runtime && (local.models || []).some((m) => m.size === size && m.installed));
+    }
+    function pickEngine() {
+        let stored = null;
+        try { stored = localStorage.getItem(ENGINE_KEY); } catch (e) { /* storage off */ }
+        if (stored === 'ai' && engines && engines.ai) return 'ai';
+        if (SIZES.includes(stored) && installed(stored)) return stored;
+        if (engines && engines.ai) return 'ai';
+        return ['small', 'medium', 'tiny'].find(installed) || null;
+    }
+    async function loadEngines() {
+        const bridge = api(); if (!bridge) return null;
+        try { engines = await bridge.ocr_engines(); } catch (e) { engines = null; }
+        engineChoice = pickEngine();
+        return engines;
+    }
+    function useEngine(choice) {
+        engineChoice = choice;
+        try { localStorage.setItem(ENGINE_KEY, choice); } catch (e) { /* storage off */ }
+    }
+    function engineLabel(choice) {
+        if (choice === 'ai') return t('rd_ocr_engine_ai');
+        if (SIZES.includes(choice)) return t('rd_ocr_model_' + choice);
+        return t('rd_ocr_engine_none');
+    }
+    function locale() {
+        try { return (window.Alpine && Alpine.store('i18n') && Alpine.store('i18n').locale) || undefined; } catch (e) { return undefined; }
+    }
+    function megabytes(bytes) {
+        let n;
+        try { n = new Intl.NumberFormat(locale(), { maximumFractionDigits: 1, minimumFractionDigits: 1 }).format((bytes || 0) / 1e6); }
+        catch (e) { n = ((bytes || 0) / 1e6).toFixed(1); }
+        return t('rd_ocr_mb', { n });
+    }
+
+    // ── Engine panel (under the banner) ─────────────────────────────────────
+    function panel() {
+        const pane = document.getElementById('left-pane');
+        if (!pane) return null;
+        let el = document.getElementById('rt-ocr-panel');
+        if (!el || el.parentNode !== pane) {
+            if (el) el.remove();
+            el = document.createElement('div'); el.id = 'rt-ocr-panel'; el.setAttribute('role', 'dialog');
+            el.setAttribute('aria-label', t('rd_ocr_engines_title'));
+            el.addEventListener('click', (ev) => {
+                const b = ev.target.closest('button[data-pact]');
+                if (b) panelAct(b.dataset.pact, b.dataset.size);
+            });
+            pane.appendChild(el);
+        }
+        return el;
+    }
+    function hidePanel() { const el = document.getElementById('rt-ocr-panel'); if (el) el.remove(); }
+    async function togglePanel(force) {
+        if (document.getElementById('rt-ocr-panel') && !force) { hidePanel(); return; }
+        await loadEngines();
+        renderPanel();
+    }
+    function modelRow(size) {
+        const info = ((engines && engines.local && engines.local.models) || []).find((m) => m.size === size) || {};
+        const has = installed(size);
+        const busy = dl.size === size;
+        const other = dl.size && dl.size !== size;
+        let actions = '';
+        if (busy && dl.step === 'plan') {
+            actions = '<span class="rt-ocr-note">' + esc(t('rd_ocr_sizing')) + '</span>';
+        } else if (busy && dl.step === 'confirm') {
+            const p = dl.plan;
+            const parts = [t('rd_ocr_part_model', { size: megabytes(p.model_bytes) })];
+            if (p.runtime_bytes) parts.push(t('rd_ocr_part_runtime', { size: megabytes(p.runtime_bytes) }));
+            actions = '<span class="rt-ocr-note">' + esc(t('rd_ocr_confirm_dl', { total: megabytes(p.bytes), parts: parts.join(' + ') })) + '</span>' +
+                '<button class="rt-ocr-main" data-pact="go" data-size="' + size + '">' + esc(t('rd_ocr_confirm')) + '</button>' +
+                '<button data-pact="cancel" data-size="' + size + '">' + esc(t('rd_ocr_cancel')) + '</button>';
+        } else if (busy && dl.step === 'progress') {
+            const pct = dl.total ? Math.min(100, Math.round(100 * dl.done / dl.total)) : 0;
+            actions = '<span class="rt-ocr-bar"><span style="width:' + pct + '%"></span></span>' +
+                '<span class="rt-ocr-note">' + esc(t('rd_ocr_downloading', { done: megabytes(dl.done), total: megabytes(dl.total) })) + '</span>' +
+                '<button data-pact="stop-dl" data-size="' + size + '">' + esc(t('rd_ocr_stop')) + '</button>';
+        } else if (has) {
+            actions = (engineChoice === size
+                    ? '<span class="rt-ocr-inuse">' + esc(t('rd_ocr_in_use')) + '</span>'
+                    : '<button class="rt-ocr-main" data-pact="use" data-size="' + size + '">' + esc(t('rd_ocr_use')) + '</button>') +
+                '<button class="rt-ocr-x" data-pact="delete" data-size="' + size + '" title="' + esc(t('rd_ocr_delete')) + '">' + icon('trash-2') + '</button>';
+        } else {
+            const approx = (info.bytes || 0) + ((engines && engines.local && engines.local.runtime_bytes) || 0);
+            actions = '<button data-pact="download" data-size="' + size + '"' + (other ? ' disabled' : '') + '>' +
+                icon('download') + esc(t('rd_ocr_download', { size: '≈ ' + megabytes(approx) })) + '</button>';
+        }
+        return '<div class="rt-ocr-row' + (engineChoice === size ? ' rt-ocr-chosen' : '') + '">' +
+            '<div class="rt-ocr-name"><b>' + esc(t('rd_ocr_model_' + size)) + '</b>' +
+            '<span>' + esc(t('rd_ocr_model_detail_' + size)) + ' · ' + esc(megabytes(info.bytes)) + '</span></div>' +
+            '<div class="rt-ocr-actions">' + actions + '</div></div>';
+    }
+    function renderPanel() {
+        const el = panel(); if (!el) return;
+        const ai = engines && engines.ai;
+        const aiActions = ai
+            ? (engineChoice === 'ai' ? '<span class="rt-ocr-inuse">' + esc(t('rd_ocr_in_use')) + '</span>'
+                : '<button class="rt-ocr-main" data-pact="use" data-size="ai">' + esc(t('rd_ocr_use')) + '</button>')
+            : '<button data-pact="add-key">' + esc(t('rd_ocr_add_key')) + '</button>';
+        el.innerHTML =
+            '<div class="rt-ocr-head"><b>' + esc(t('rd_ocr_engines_title')) + '</b>' +
+            '<button class="rt-ocr-x" data-pact="close" title="' + esc(t('rd_ocr_hide')) + '">' + icon('x') + '</button></div>' +
+            (pending && !engineChoice ? '<p class="rt-ocr-ask">' + esc(t('rd_ocr_no_engine')) + '</p>' : '') +
+            '<div class="rt-ocr-row' + (engineChoice === 'ai' ? ' rt-ocr-chosen' : '') + '">' +
+                '<div class="rt-ocr-name"><b>' + esc(t('rd_ocr_engine_ai')) + '</b><span>' +
+                esc(ai ? t('rd_ocr_engine_ai_detail', { provider: ai.provider, model: ai.model }) : t('rd_ocr_engine_ai_none')) +
+                '</span></div><div class="rt-ocr-actions">' + aiActions + '</div></div>' +
+            '<div class="rt-ocr-sub">' + esc(t('rd_ocr_offline_note')) + '</div>' +
+            SIZES.map(modelRow).join('');
+        const b = document.getElementById('rt-ocr-banner');
+        el.style.top = b ? (b.offsetTop + b.offsetHeight + 8) + 'px' : '';
+    }
+
+    async function panelAct(what, size) {
+        const bridge = api(); if (!bridge) return;
+        if (what === 'close') { hidePanel(); return; }
+        if (what === 'add-key') {
+            hidePanel();
             if (window.Alpine && Alpine.store('modals')) Alpine.store('modals').open('api_config');
             return;
         }
+        if (what === 'use') { useEngine(size); afterChoice(); return; }
+        if (what === 'download') {
+            if (dl.size) return;
+            Object.assign(dl, { size, step: 'plan', plan: null, done: 0, total: 0 }); renderPanel();
+            let res = null;
+            try { res = await bridge.ocr_download_plan(size); } catch (e) { res = { error: String(e) }; }
+            if (!res || res.status !== 'success') {
+                Object.assign(dl, { size: null, step: null });
+                toast(t('rd_ocr_plan_failed', { error: (res && res.error) || '?' }), 'error', 9000);
+            } else if (!res.bytes) {
+                Object.assign(dl, { size: null, step: null }); await loadEngines();
+            } else {
+                Object.assign(dl, { step: 'confirm', plan: res });
+            }
+            renderPanel(); return;
+        }
+        if (what === 'cancel') { Object.assign(dl, { size: null, step: null, plan: null }); renderPanel(); return; }
+        if (what === 'go') {
+            Object.assign(dl, { step: 'progress', done: 0, total: (dl.plan && dl.plan.bytes) || 0 }); renderPanel();
+            const res = await bridge.ocr_download_model(size);
+            if (!res || res.status !== 'started') {
+                Object.assign(dl, { size: null, step: null });
+                toast(t('rd_ocr_dl_failed', { error: (res && res.error) || '?' }), 'error', 9000); renderPanel();
+            }
+            return;
+        }
+        if (what === 'stop-dl') { bridge.ocr_cancel_download(); return; }
+        if (what === 'delete') {
+            const res = await bridge.ocr_delete_model(size);
+            if (res && res.status !== 'success') toast(t('rd_ocr_dl_failed', { error: res.error || '?' }), 'error', 6000);
+            await loadEngines(); renderPanel(); later();
+        }
+    }
+    function afterChoice() {
+        if (pending && engineChoice) { const todo = pending; pending = null; hidePanel(); readPages(todo); return; }
+        renderPanel(); later();
+    }
+
+    window.addEventListener('ocr-download', async (ev) => {
+        const d = ev.detail || {};
+        if (d.state === 'progress') {
+            if (dl.size !== d.size) Object.assign(dl, { size: d.size, step: 'progress' });
+            dl.done = d.done || 0; dl.total = d.total || dl.total;
+            if (document.getElementById('rt-ocr-panel')) renderPanel();
+            return;
+        }
+        Object.assign(dl, { size: null, step: null, plan: null, done: 0, total: 0 });
+        if (d.state === 'done') {
+            await loadEngines();
+            if (!engineChoice || engineChoice !== 'ai' || pending) useEngine(d.size);
+            toast(t('rd_ocr_dl_done', { name: t('rd_ocr_model_' + d.size) }), 'success', 6000);
+            afterChoice();
+        } else {
+            if (d.state === 'cancelled') toast(t('rd_ocr_dl_cancelled'), 'info', 4000);
+            else toast(t('rd_ocr_dl_failed', { error: d.error || '?' }), 'error', 9000);
+            await loadEngines();
+            if (document.getElementById('rt-ocr-panel')) renderPanel();
+        }
+    });
+
+    // ── Reading ─────────────────────────────────────────────────────────────
+    function grayBase64(canvas) {
+        const w = canvas.width, h = canvas.height;
+        const rgba = canvas.getContext('2d').getImageData(0, 0, w, h).data;
+        const gray = new Uint8Array(w * h);
+        for (let i = 0, j = 0; j < gray.length; i += 4, j++) {
+            gray[j] = (rgba[i] * 299 + rgba[i + 1] * 587 + rgba[i + 2] * 114) / 1000;
+        }
+        let bin = '';
+        for (let k = 0; k < gray.length; k += 0x8000) bin += String.fromCharCode.apply(null, gray.subarray(k, k + 0x8000));
+        return btoa(bin);
+    }
+    function readError(res) {
+        const e = res && res.error;
+        if (e === 'no_vision_key') return t('rd_ocr_no_key');
+        if (e === 'model_missing') return t('rd_ocr_model_missing');
+        return e || '?';
+    }
+
+    async function readPages(indices) {
+        const bridge = api(); if (!bridge || state.busy || !indices.length) return;
+        await loadEngines();
+        const engine = engineChoice;
+        if (!engine) { pending = indices; togglePanel(true); return; }
+        hidePanel();
         state.busy = true; state.stop = false;
         const todo = indices.filter((i) => !state.read.has(i));
         try {
@@ -248,10 +462,12 @@
                 const index = todo[k];
                 showProgress(index + 1, k + 1, todo.length);
                 const canvas = await renderPage(index);
-                const res = await bridge.ocr_read_page(index, toBase64(canvas), 'image/png');
+                const res = engine === 'ai'
+                    ? await bridge.ocr_read_page(index, toBase64(canvas), 'image/png')
+                    : await bridge.ocr_read_page_local(index, grayBase64(canvas), canvas.width, canvas.height, engine);
                 if (!res || res.status !== 'success') {
-                    const err = res && res.error === 'no_vision_key' ? t('rd_ocr_no_key') : ((res && res.error) || '?');
-                    toast(t('rd_ocr_failed', { page: index + 1, error: err }), 'error', 9000);
+                    toast(t('rd_ocr_failed', { page: index + 1, error: readError(res) }), 'error', 9000);
+                    if (res && res.error === 'no_vision_key' && window.Alpine && Alpine.store('modals')) Alpine.store('modals').open('api_config');
                     break;
                 }
                 state.cost += res.cost || 0;
@@ -300,13 +516,14 @@
         let count = 0;
         const n = Math.min(a.pagesCount || 0, 400);
         for (let i = 0; i < n; i++) { if (await isScanned(i)) count++; if (key !== state.key) return; }
+        if (!engines) await loadEngines();
         if ((app().page || 1) - 1 === index && !state.busy && !state.dismissed) showOffer(count);
     }
     function later() { clearTimeout(timer); timer = setTimeout(refresh, 400); }
 
     window.addEventListener('reader-document-ready', later);
-    window.addEventListener('document-ready', () => { hideBanner(); later(); });
-    window.addEventListener('trigger-close-document', hideBanner);
+    window.addEventListener('document-ready', () => { hideBanner(); hidePanel(); later(); });
+    window.addEventListener('trigger-close-document', () => { hideBanner(); hidePanel(); });
     // the page shown changes: PDF.js event bus (attached once per viewer)
     setInterval(() => {
         const a = app();
@@ -317,5 +534,15 @@
         }
     }, 1000);
 
-    window.RT_OCR = { refresh, readPages, scannedPages, snap, inkMap, state };
+    // the engine panel can be opened without a scanned page (ribbon, settings)
+    const openEngines = () => togglePanel(true);
+    window.RT_OCR = { refresh, readPages, scannedPages, snap, inkMap, state, openEngines,
+        readCurrent: async () => {
+            const a = app(); if (!a || !a.pdfDocument) return;
+            syncDocument();
+            const index = (a.page || 1) - 1;
+            if (!(await isScanned(index))) { toast(t('rd_ocr_has_text'), 'info', 5000); return; }
+            state.dismissed = false;
+            readPages([index]);
+        } };
 })();

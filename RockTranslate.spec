@@ -14,7 +14,9 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['PySide6', 'shiboken6', 'pyside6_essentials', 'PySide2', 'PyQt6', 'PyQt5', 'fitz', 'pymupdf'],
+    # numpy and onnxruntime are never bundled: the offline OCR downloads them on demand (core/ocr_local.py)
+    excludes=['PySide6', 'shiboken6', 'pyside6_essentials', 'PySide2', 'PyQt6', 'PyQt5', 'fitz', 'pymupdf',
+              'numpy', 'onnxruntime'],
     noarchive=False,
     optimize=0,
 )

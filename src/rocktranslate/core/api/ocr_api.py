@@ -41,11 +41,114 @@ class OcrApiMixin:
         return keys if isinstance(keys, dict) else {}
 
     def ocr_engines(self) -> Dict[str, Any]:
-        """The engines able to read a page now: the AI provider that would be used (never its key)."""
+        """
+        The engines able to read a page: the AI provider that would be used
+        (never its key) and the offline models (downloaded or not, with sizes).
+        """
+        from .. import ocr_local
         from ..ocr_llm import vision_route
         route = vision_route(self._ocr_keys(), config_db.get("APIConfig", "provider", None))
+        try:
+            local = ocr_local.status()
+        except Exception as e:
+            logger.warning(f"Offline OCR status: {e}")
+            local = None
         return {"status": "success",
-                "ai": {"provider": route[0], "model": route[1]} if route else None}
+                "ai": {"provider": route[0], "model": route[1]} if route else None,
+                "local": local,
+                "downloading": getattr(self, "_ocr_download", None) is not None}
+
+    # ── Offline models: plan, download, delete ──────────────────────────────
+    def ocr_download_plan(self, size: str) -> Dict[str, Any]:
+        """The exact size of what downloading the model `size` brings (runtime included when missing)."""
+        from .. import ocr_local
+        if size not in ocr_local.SIZES:
+            return {"status": "error", "error": "unknown_model"}
+        try:
+            plan = ocr_local.download_plan(size)
+        except Exception as e:
+            logger.warning(f"OCR download plan ({size}): {e}")
+            return {"status": "error", "error": str(e)[:300]}
+        model = sum(f["bytes"] for f in plan["files"] if f["kind"] == "model")
+        return {"status": "success", "size": size, "bytes": plan["bytes"], "model_bytes": model,
+                "runtime_bytes": plan["bytes"] - model}
+
+    def ocr_download_model(self, size: str) -> Dict[str, Any]:
+        """Downloads the model `size` in the background; progress goes to the 'ocr-download' event."""
+        import threading
+        import time
+        from .. import ocr_local
+        if size not in ocr_local.SIZES:
+            return {"status": "error", "error": "unknown_model"}
+        if getattr(self, "_ocr_download", None) is not None:
+            return {"status": "error", "error": "busy"}
+        cancel = threading.Event()
+        self._ocr_download = cancel
+        last = [0.0]
+
+        def emit(detail: Dict[str, Any]) -> None:
+            self._send_js("window.dispatchEvent(new CustomEvent('ocr-download', { detail: "
+                          + json.dumps(detail) + " }))")
+
+        def progress(done: int, total: int) -> None:
+            now = time.monotonic()
+            if now - last[0] >= 0.25 or done >= total:
+                last[0] = now
+                emit({"size": size, "state": "progress", "done": done, "total": total})
+
+        def run() -> None:
+            try:
+                result = ocr_local.download(size, progress, cancel)
+                logger.info(f"Offline OCR model {size} downloaded ({result['bytes']} bytes)")
+                emit({"size": size, "state": "done"})
+            except InterruptedError:
+                emit({"size": size, "state": "cancelled"})
+            except Exception as e:
+                logger.warning(f"Offline OCR download ({size}) failed: {e}")
+                emit({"size": size, "state": "error", "error": str(e)[:300]})
+            finally:
+                self._ocr_download = None
+
+        threading.Thread(target=run, daemon=True).start()
+        return {"status": "started", "size": size}
+
+    def ocr_cancel_download(self) -> Dict[str, Any]:
+        cancel = getattr(self, "_ocr_download", None)
+        if cancel is not None:
+            cancel.set()
+        return {"status": "success"}
+
+    def ocr_delete_model(self, size: str) -> Dict[str, Any]:
+        from .. import ocr_local
+        if size not in ocr_local.SIZES:
+            return {"status": "error", "error": "unknown_model"}
+        if getattr(self, "_ocr_download", None) is not None:
+            return {"status": "error", "error": "busy"}
+        return {"status": "success", "deleted": ocr_local.delete_model(size)}
+
+    def ocr_read_page_local(self, page_index: int, gray_b64: str, width: int, height: int,
+                            size: str) -> Dict[str, Any]:
+        """Reads one page (raw 8-bit grey pixels, base64) with the offline model `size`."""
+        from .. import ocr_local
+        if size not in ocr_local.SIZES:
+            return {"status": "error", "error": "unknown_model"}
+        try:
+            data = base64.b64decode(str(gray_b64 or ""), validate=True)
+        except (binascii.Error, ValueError):
+            return {"status": "error", "error": "bad_image"}
+        if not data or len(data) > MAX_PAGE_IMAGE_BYTES:
+            return {"status": "error", "error": "bad_image"}
+        try:
+            lines = ocr_local.read_gray(data, int(width), int(height), size)
+        except ocr_local.OcrUnavailable:
+            return {"status": "error", "error": "model_missing"}
+        except ValueError:
+            return {"status": "error", "error": "bad_image"}
+        except Exception as e:
+            logger.warning(f"Offline OCR of page {page_index} failed: {e}")
+            return {"status": "error", "error": str(e)[:300]}
+        return {"status": "success", "page": int(page_index), "lines": lines,
+                "model": f"PP-OCRv6 {size}", "provider": "offline", "cost": 0.0}
 
     def ocr_read_page(self, page_index: int, image_b64: str, mime: str = "image/png") -> Dict[str, Any]:
         """
