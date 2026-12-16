@@ -272,3 +272,27 @@
 .rt-chat-mic { height: 34px; width: 34px; }
 .rt-chat-mic.rt-recording { color: #fff; background: #d93025; animation: rt-pulse 1.2s ease-in-out infinite; }
 @keyframes rt-pulse { 50% { box-shadow: 0 0 0 6px rgba(217, 48, 37, 0.18); } }
+
+/* ── Scanned page banner (OCR, js/ocr.js) ─────────────────────────────────── */
+#rt-ocr-banner {
+    position: absolute; top: 44px; left: 0; right: 0; margin: 0 auto; z-index: 30;
+    width: fit-content; max-width: calc(100% - 32px);
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 8px 8px 12px; border-radius: var(--rt-radius-md);
+    background: var(--rt-surface); color: var(--rt-text); border: 1px solid var(--rt-border);
+    box-shadow: var(--rt-shadow-lg); font-size: 13px; line-height: 1.35;
+}
+#rt-ocr-banner .rt-ocr-icon { display: flex; color: var(--rt-accent); flex: none; }
+#rt-ocr-banner .rt-ocr-icon svg { width: 18px; height: 18px; }
+#rt-ocr-banner .rt-ocr-spin svg { animation: rt-ocr-spin 1s linear infinite; }
+@keyframes rt-ocr-spin { to { transform: rotate(360deg); } }
+#rt-ocr-banner .rt-ocr-msg { flex: 1 1 auto; min-width: 220px; }
+#rt-ocr-banner button {
+    flex: none; padding: 5px 10px; border-radius: 7px; border: 1px solid var(--rt-border);
+    background: var(--rt-surface-2); color: var(--rt-text); font-size: 12px; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+#rt-ocr-banner button:hover { border-color: var(--rt-accent); }
+#rt-ocr-banner button.rt-ocr-main { background: var(--rt-accent); border-color: var(--rt-accent); color: #fff; }
+#rt-ocr-banner button.rt-ocr-main:hover { background: var(--rt-accent-hover); }
+#rt-ocr-banner button.rt-ocr-x { padding: 4px; border: none; background: transparent; display: flex; }
+#rt-ocr-banner button.rt-ocr-x svg { width: 16px; height: 16px; }

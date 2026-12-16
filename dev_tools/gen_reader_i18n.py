@@ -150,6 +150,19 @@ K = {
  "rd_hl_export_empty": ("No highlight in this document yet (select text, then Ctrl+H).", "Aucun surlignage dans ce document (sélectionnez du texte, puis Ctrl+H).", "Ningún resaltado en este documento (seleccione texto y Ctrl+H).", "Noch keine Markierung in diesem Dokument (Text auswählen, dann Strg+H)."),
  "rd_hl_export_done": ("{n} highlights written into {path}", "{n} surlignages écrits dans {path}", "{n} resaltados escritos en {path}", "{n} Markierungen in {path} geschrieben"),
  "rd_hl_export_same_file": ("Choose another file name: the original PDF is never overwritten.", "Choisissez un autre nom : le PDF d'origine n'est jamais écrasé.", "Elija otro nombre: el PDF original nunca se sobrescribe.", "Anderen Dateinamen wählen: das Original-PDF wird nie überschrieben."),
+    # ── Scanned pages (OCR) ──
+ "rd_ocr_banner": ("This page is a picture: its text can be neither selected nor translated.", "Cette page est une image : son texte ne peut être ni sélectionné ni traduit.", "Esta página es una imagen: su texto no se puede seleccionar ni traducir.", "Diese Seite ist ein Bild: ihr Text lässt sich weder auswählen noch übersetzen."),
+ "rd_ocr_read_page": ("Make this page readable", "Rendre cette page lisible", "Hacer legible esta página", "Diese Seite lesbar machen"),
+ "rd_ocr_read_all": ("All scanned pages ({n})", "Toutes les pages scannées ({n})", "Todas las páginas escaneadas ({n})", "Alle gescannten Seiten ({n})"),
+ "rd_ocr_hide": ("Hide", "Masquer", "Ocultar", "Ausblenden"),
+ "rd_ocr_reading": ("Reading page {page} ({i}/{n})…", "Lecture de la page {page} ({i}/{n})…", "Leyendo la página {page} ({i}/{n})…", "Seite {page} wird gelesen ({i}/{n})…"),
+ "rd_ocr_stop": ("Stop", "Arrêter", "Detener", "Stoppen"),
+ "rd_ocr_no_key": ("Reading a scanned page needs a Gemini, OpenAI, Anthropic or Mistral key (Settings > AI model).", "Lire une page scannée demande une clé Gemini, OpenAI, Anthropic ou Mistral (Paramètres > Modèle IA).", "Leer una página escaneada requiere una clave de Gemini, OpenAI, Anthropic o Mistral (Ajustes > Modelo IA).", "Zum Lesen einer gescannten Seite wird ein Gemini-, OpenAI-, Anthropic- oder Mistral-Schlüssel benötigt (Einstellungen > KI-Modell)."),
+ "rd_ocr_failed": ("Page {page} could not be read: {error}", "La page {page} n'a pas pu être lue : {error}", "No se pudo leer la página {page}: {error}", "Seite {page} konnte nicht gelesen werden: {error}"),
+ "rd_ocr_empty": ("No text was found on these pages.", "Aucun texte n'a été trouvé sur ces pages.", "No se encontró texto en estas páginas.", "Auf diesen Seiten wurde kein Text gefunden."),
+ "rd_ocr_ready": ("Pages read: {pages} ({lines} lines, {cost}). Save a readable copy to search and translate them.", "Pages lues : {pages} ({lines} lignes, {cost}). Enregistrez une copie lisible pour les rechercher et les traduire.", "Páginas leídas: {pages} ({lines} líneas, {cost}). Guarde una copia legible para buscarlas y traducirlas.", "Gelesene Seiten: {pages} ({lines} Zeilen, {cost}). Speichern Sie eine lesbare Kopie, um sie zu durchsuchen und zu übersetzen."),
+ "rd_ocr_save": ("Save the readable copy", "Enregistrer la copie lisible", "Guardar la copia legible", "Lesbare Kopie speichern"),
+ "rd_ocr_saved": ("Readable copy opened ({lines} lines read): {path}", "Copie lisible ouverte ({lines} lignes lues) : {path}", "Copia legible abierta ({lines} líneas leídas): {path}", "Lesbare Kopie geöffnet ({lines} Zeilen gelesen): {path}"),
 }
 langs = ["en", "fr", "es", "de"]
 out = ["/**",

@@ -932,3 +932,84 @@ def test_ocr_lines_are_masked_once_translated(tmp_path):
     assert re.search(r'<div[^>]*data-ocr="1"[^>]*>A line read', html) or \
         re.search(r'<div[^>]*data-ocr="1"[^>]*>.*?scanned picture', html, re.S)
     assert "function rtMaskScan" in html and ".rt-scan-mask" in html
+
+
+def test_ocr_vision_route_prefers_the_active_provider(monkeypatch):
+    from rocktranslate.core.ocr_llm import vision_route
+    for var in ("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MISTRAL_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    keys = {"OpenAI": "sk-o", "Mistral AI": "sk-m"}
+    assert vision_route(keys, "Mistral AI") == ("Mistral AI", "mistral/pixtral-large-latest", "sk-m")
+    assert vision_route(keys, "DeepSeek")[0] == "OpenAI"       # no vision there: first route with a key
+    assert vision_route({}, "OpenAI") is None
+    monkeypatch.setenv("GEMINI_API_KEY", "env-g")
+    assert vision_route({}, None)[2] == "env-g"
+
+
+def test_ocr_reads_a_page_with_a_vision_model(monkeypatch):
+    """The model's 0-1000 boxes become page fractions; usage is recorded; a non-JSON answer gives no line."""
+    from rocktranslate.core import assist, ocr_llm
+    from rocktranslate.core.llm_client import LLMClient
+    sent = []
+    answer = {"lines": [
+        {"text": "Abstract", "box_2d": [80, 100, 100, 300]},
+        {"text": "swapped corners", "box_2d": [140, 900, 120, 100]},
+        {"text": "no box"},
+    ]}
+
+    def fake(kwargs):
+        sent.append(kwargs)
+        msg = types.SimpleNamespace(content=json.dumps(answer))
+        return types.SimpleNamespace(choices=[types.SimpleNamespace(message=msg)],
+                                     usage=types.SimpleNamespace(prompt_tokens=1200, completion_tokens=80))
+    monkeypatch.setattr(assist, "_completion", fake)
+    client = LLMClient(model="gemini/gemini-3.5-flash", api_key="k", max_retries=1)
+    lines = ocr_llm.read_page(b"\x89PNG fake", client)
+    assert [l["text"] for l in lines] == ["Abstract", "swapped corners"]
+    assert lines[0]["box"] == pytest.approx([0.1, 0.08, 0.2, 0.02])
+    assert lines[1]["box"] == pytest.approx([0.1, 0.12, 0.8, 0.02])
+    parts = sent[0]["messages"][0]["content"]
+    assert parts[1]["image_url"]["url"].startswith("data:image/png;base64,")
+    assert client.usage["requests"] == 1 and client.usage["prompt_tokens"] == 1200
+    answer = "Sorry, I cannot read this page."
+    assert ocr_llm.read_page(b"x", client) == []
+
+
+def test_ocr_api_checks_the_image_and_the_key(monkeypatch):
+    from rocktranslate.core.api import ocr_api
+    from rocktranslate.core.api.ocr_api import OcrApiMixin
+    api = OcrApiMixin()
+    monkeypatch.setattr(api, "_ocr_keys", lambda: {})
+    for var in ("GEMINI_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "MISTRAL_API_KEY"):
+        monkeypatch.delenv(var, raising=False)
+    assert api.ocr_read_page(0, "not base64 !!")["error"] == "bad_image"
+    assert api.ocr_read_page(0, "")["error"] == "bad_image"
+    assert api.ocr_read_page(0, "data:image/png;base64,iVBORw0KGgo=")["error"] == "no_vision_key"
+    assert api.ocr_engines()["ai"] is None
+    monkeypatch.setattr(api, "_ocr_keys", lambda: {"Anthropic": "secret"})
+    engines = api.ocr_engines()
+    assert engines["ai"]["provider"] == "Anthropic" and "secret" not in json.dumps(engines)
+
+
+def test_ocr_save_writes_a_readable_copy(tmp_path, monkeypatch):
+    from pypdf import PdfReader
+    from rocktranslate.core.api.ocr_api import OcrApiMixin
+    from rocktranslate.core.ocr import pages_without_text
+    scan = str(tmp_path / "scan.pdf")
+    _scan_pdf(scan)
+    out = str(tmp_path / "scan_ocr.pdf")
+    api = OcrApiMixin()
+    opened, toasts = [], []
+    api._active_pdf_path = scan
+    api._active_password = lambda: None
+    api._save_dialog = lambda name, types_: out
+    api.extract_pdf = opened.append
+    api._send_toast_i18n = lambda *a, **k: toasts.append(a)
+    assert api.ocr_save({})["error"] == "no_text"
+    res = api.ocr_save(json.dumps({"0": [{"text": "Scanned title line of the article", "box": [0.1, 0.1, 0.5, 0.03]}]}))
+    assert res["status"] == "success" and res["lines"] == 1 and opened == [out]
+    assert "Scanned title line of the article" in PdfReader(out).pages[0].extract_text()
+    assert pages_without_text(out) == [] and pages_without_text(scan) == [0]
+    api._save_dialog = lambda name, types_: scan          # never over the original
+    assert api.ocr_save({"0": [{"text": "x", "box": [0.1, 0.1, 0.5, 0.03]}]})["status"] == "error"
+    assert toasts and toasts[-1][0] == "rd_hl_export_same_file"

@@ -145,7 +145,19 @@ document.addEventListener('alpine:init', () => {
                 "rd_export_highlights": "Export highlights into the PDF",
                 "rd_hl_export_empty": "No highlight in this document yet (select text, then Ctrl+H).",
                 "rd_hl_export_done": "{n} highlights written into {path}",
-                "rd_hl_export_same_file": "Choose another file name: the original PDF is never overwritten."
+                "rd_hl_export_same_file": "Choose another file name: the original PDF is never overwritten.",
+                "rd_ocr_banner": "This page is a picture: its text can be neither selected nor translated.",
+                "rd_ocr_read_page": "Make this page readable",
+                "rd_ocr_read_all": "All scanned pages ({n})",
+                "rd_ocr_hide": "Hide",
+                "rd_ocr_reading": "Reading page {page} ({i}/{n})…",
+                "rd_ocr_stop": "Stop",
+                "rd_ocr_no_key": "Reading a scanned page needs a Gemini, OpenAI, Anthropic or Mistral key (Settings > AI model).",
+                "rd_ocr_failed": "Page {page} could not be read: {error}",
+                "rd_ocr_empty": "No text was found on these pages.",
+                "rd_ocr_ready": "Pages read: {pages} ({lines} lines, {cost}). Save a readable copy to search and translate them.",
+                "rd_ocr_save": "Save the readable copy",
+                "rd_ocr_saved": "Readable copy opened ({lines} lines read): {path}"
         },
         "fr": {
                 "rd_translate": "Traduire",
@@ -287,7 +299,19 @@ document.addEventListener('alpine:init', () => {
                 "rd_export_highlights": "Exporter les surlignages dans le PDF",
                 "rd_hl_export_empty": "Aucun surlignage dans ce document (sélectionnez du texte, puis Ctrl+H).",
                 "rd_hl_export_done": "{n} surlignages écrits dans {path}",
-                "rd_hl_export_same_file": "Choisissez un autre nom : le PDF d'origine n'est jamais écrasé."
+                "rd_hl_export_same_file": "Choisissez un autre nom : le PDF d'origine n'est jamais écrasé.",
+                "rd_ocr_banner": "Cette page est une image : son texte ne peut être ni sélectionné ni traduit.",
+                "rd_ocr_read_page": "Rendre cette page lisible",
+                "rd_ocr_read_all": "Toutes les pages scannées ({n})",
+                "rd_ocr_hide": "Masquer",
+                "rd_ocr_reading": "Lecture de la page {page} ({i}/{n})…",
+                "rd_ocr_stop": "Arrêter",
+                "rd_ocr_no_key": "Lire une page scannée demande une clé Gemini, OpenAI, Anthropic ou Mistral (Paramètres > Modèle IA).",
+                "rd_ocr_failed": "La page {page} n'a pas pu être lue : {error}",
+                "rd_ocr_empty": "Aucun texte n'a été trouvé sur ces pages.",
+                "rd_ocr_ready": "Pages lues : {pages} ({lines} lignes, {cost}). Enregistrez une copie lisible pour les rechercher et les traduire.",
+                "rd_ocr_save": "Enregistrer la copie lisible",
+                "rd_ocr_saved": "Copie lisible ouverte ({lines} lignes lues) : {path}"
         },
         "es": {
                 "rd_translate": "Traducir",
@@ -429,7 +453,19 @@ document.addEventListener('alpine:init', () => {
                 "rd_export_highlights": "Exportar los resaltados al PDF",
                 "rd_hl_export_empty": "Ningún resaltado en este documento (seleccione texto y Ctrl+H).",
                 "rd_hl_export_done": "{n} resaltados escritos en {path}",
-                "rd_hl_export_same_file": "Elija otro nombre: el PDF original nunca se sobrescribe."
+                "rd_hl_export_same_file": "Elija otro nombre: el PDF original nunca se sobrescribe.",
+                "rd_ocr_banner": "Esta página es una imagen: su texto no se puede seleccionar ni traducir.",
+                "rd_ocr_read_page": "Hacer legible esta página",
+                "rd_ocr_read_all": "Todas las páginas escaneadas ({n})",
+                "rd_ocr_hide": "Ocultar",
+                "rd_ocr_reading": "Leyendo la página {page} ({i}/{n})…",
+                "rd_ocr_stop": "Detener",
+                "rd_ocr_no_key": "Leer una página escaneada requiere una clave de Gemini, OpenAI, Anthropic o Mistral (Ajustes > Modelo IA).",
+                "rd_ocr_failed": "No se pudo leer la página {page}: {error}",
+                "rd_ocr_empty": "No se encontró texto en estas páginas.",
+                "rd_ocr_ready": "Páginas leídas: {pages} ({lines} líneas, {cost}). Guarde una copia legible para buscarlas y traducirlas.",
+                "rd_ocr_save": "Guardar la copia legible",
+                "rd_ocr_saved": "Copia legible abierta ({lines} líneas leídas): {path}"
         },
         "de": {
                 "rd_translate": "Übersetzen",
@@ -571,7 +607,19 @@ document.addEventListener('alpine:init', () => {
                 "rd_export_highlights": "Markierungen ins PDF exportieren",
                 "rd_hl_export_empty": "Noch keine Markierung in diesem Dokument (Text auswählen, dann Strg+H).",
                 "rd_hl_export_done": "{n} Markierungen in {path} geschrieben",
-                "rd_hl_export_same_file": "Anderen Dateinamen wählen: das Original-PDF wird nie überschrieben."
+                "rd_hl_export_same_file": "Anderen Dateinamen wählen: das Original-PDF wird nie überschrieben.",
+                "rd_ocr_banner": "Diese Seite ist ein Bild: ihr Text lässt sich weder auswählen noch übersetzen.",
+                "rd_ocr_read_page": "Diese Seite lesbar machen",
+                "rd_ocr_read_all": "Alle gescannten Seiten ({n})",
+                "rd_ocr_hide": "Ausblenden",
+                "rd_ocr_reading": "Seite {page} wird gelesen ({i}/{n})…",
+                "rd_ocr_stop": "Stoppen",
+                "rd_ocr_no_key": "Zum Lesen einer gescannten Seite wird ein Gemini-, OpenAI-, Anthropic- oder Mistral-Schlüssel benötigt (Einstellungen > KI-Modell).",
+                "rd_ocr_failed": "Seite {page} konnte nicht gelesen werden: {error}",
+                "rd_ocr_empty": "Auf diesen Seiten wurde kein Text gefunden.",
+                "rd_ocr_ready": "Gelesene Seiten: {pages} ({lines} Zeilen, {cost}). Speichern Sie eine lesbare Kopie, um sie zu durchsuchen und zu übersetzen.",
+                "rd_ocr_save": "Lesbare Kopie speichern",
+                "rd_ocr_saved": "Lesbare Kopie geöffnet ({lines} Zeilen gelesen): {path}"
         }
 };
     const store = Alpine.store('i18n');
