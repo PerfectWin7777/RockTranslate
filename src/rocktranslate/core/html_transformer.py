@@ -510,7 +510,7 @@ _MAPSTO_RE = re.compile(r"(?<![0-9])7\s?→")
 
 # Bump whenever instrument_html output changes: cached workspaces built by an
 # older pipeline are then re-instrumented from the cached raw HTML.
-PIPELINE_VERSION = 43
+PIPELINE_VERSION = 44
 
 
 def parse_font_sizes(soup: BeautifulSoup) -> Dict[str, float]:
@@ -1572,6 +1572,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
         .rt-scan-mask {
             position: absolute;
             background: #ffffff;
+            overflow: hidden;
             pointer-events: none;
         }
         /* The hidden OCR font has empty glyphs: the new text needs a real one. */
@@ -1705,6 +1706,82 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                      sx: sxo, sy: parseFloat(divT.getAttribute('data-sy-orig')) };
         }
 
+        // The mask is not plain white: it shows the page image under it with
+        // its dark strokes erased (an SVG morphological closing), so a coloured
+        // table cell or a tinted scan
+        // keeps its colour under the new words. Without a page image: white.
+        function rtEraseFilter(radius) {
+            var id = 'rt-erase-' + radius;
+            if (document.getElementById(id)) return id;
+            var ns = 'http://www.w3.org/2000/svg';
+            var holder = document.getElementById('rt-erase-defs');
+            if (!holder) {
+                holder = document.createElementNS(ns, 'svg');
+                holder.setAttribute('id', 'rt-erase-defs');
+                holder.setAttribute('width', '0'); holder.setAttribute('height', '0');
+                holder.setAttribute('aria-hidden', 'true');
+                holder.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+                holder.appendChild(document.createElementNS(ns, 'defs'));
+                document.body.appendChild(holder);
+            }
+            var f = document.createElementNS(ns, 'filter');
+            f.setAttribute('id', id);
+            f.setAttribute('x', '0'); f.setAttribute('y', '0');
+            f.setAttribute('width', '1'); f.setAttribute('height', '1');
+            f.setAttribute('color-interpolation-filters', 'sRGB');
+            // Closing (dilate, erode): dark strokes vanish. Opening (erode,
+            // dilate, twice as wide): the light halos that JPEG scans leave
+            // around letters vanish too. A blur evens out the paper's grain.
+            var prim = function (tag, attrs) {
+                var e = document.createElementNS(ns, tag);
+                Object.keys(attrs).forEach(function (a) { e.setAttribute(a, attrs[a]); });
+                f.appendChild(e);
+            };
+            prim('feMorphology', { operator: 'dilate', radius: String(radius), 'in': 'SourceGraphic', result: 'a' });
+            prim('feMorphology', { operator: 'erode', radius: String(radius), 'in': 'a', result: 'b' });
+            prim('feMorphology', { operator: 'erode', radius: String(2 * radius), 'in': 'b', result: 'c' });
+            prim('feMorphology', { operator: 'dilate', radius: String(2 * radius), 'in': 'c', result: 'd' });
+            prim('feGaussianBlur', { stdDeviation: String(radius), 'in': 'd' });
+            holder.firstChild.appendChild(f);
+            return id;
+        }
+        function rtFillScanMask(m, cb, cbr, k, mx, my, mw, mh, em) {
+            if (!(mw > 0 && mh > 0)) return;
+            var imgs = cb.querySelectorAll('img.bi');
+            var used = 0;
+            // Radius about a fifth of the letter height: wide enough for bold
+            // strokes, also once the page is printed at another scale.
+            var radius = Math.max(1, Math.min(12, Math.round(0.2 * em)));
+            // The filter works on a larger box (margin on every side) clipped by
+            // the mask: its edge effects stay outside what is shown.
+            var pad = 4 * radius;
+            var box = document.createElement('div');
+            box.style.cssText = 'position:absolute;left:' + (-100 * pad / mw) + '%;top:' + (-100 * pad / mh) + '%;' +
+                'width:' + (100 * (mw + 2 * pad) / mw) + '%;height:' + (100 * (mh + 2 * pad) / mh) + '%';
+            mx -= pad; my -= pad; mw += 2 * pad; mh += 2 * pad;
+            for (var i = 0; i < imgs.length; i++) {
+                var ir = imgs[i].getBoundingClientRect();
+                if (!ir.width || !ir.height) continue;
+                var ix = (ir.left - cbr.left) / k - cb.clientLeft, iy = (ir.top - cbr.top) / k - cb.clientTop;
+                var iw = ir.width / k, ih = ir.height / k;
+                if (ix > mx + mw || iy > my + mh || ix + iw < mx || iy + ih < my) continue;
+                var c = document.createElement('img');
+                c.alt = '';
+                c.src = imgs[i].currentSrc || imgs[i].src;
+                c.style.cssText = 'position:absolute;margin:0;border:0;max-width:none;max-height:none;' +
+                    'left:' + (100 * (ix - mx) / mw) + '%;top:' + (100 * (iy - my) / mh) + '%;' +
+                    'width:' + (100 * iw / mw) + '%;height:' + (100 * ih / mh) + '%';
+                box.appendChild(c);
+                used++;
+            }
+            if (!used) return;
+            box.style.filter = 'url(#' + rtEraseFilter(radius) + ')';
+            m.appendChild(box);
+            // No white under the image: it showed as a thin light line where
+            // the box edge falls between two pixels.
+            m.style.background = 'transparent';
+        }
+
         // Scanned page (hidden OCR text, data-ocr): the words the reader sees
         // are pixels of the page image. Before a line gets its translation, a
         // blank box is laid over its ORIGINAL extent (measured once, before any
@@ -1731,12 +1808,15 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             var W = cb.clientWidth, H = cb.clientHeight;
             if (!W || !H) return;
             var pct = function (v, d) { return (100 * v / d) + '%'; };
+            var mx = left - 0.12 * em, my = base - 1.06 * em;
+            var mw = r.width / k + 0.36 * em, mh = 1.42 * em;
             var m = document.createElement('div');
             m.className = 'rt-scan-mask';
-            m.style.left = pct(left - 0.12 * em, W);
-            m.style.top = pct(base - 1.06 * em, H);
-            m.style.width = pct(r.width / k + 0.36 * em, W);
-            m.style.height = pct(1.42 * em, H);
+            m.style.left = pct(mx, W);
+            m.style.top = pct(my, H);
+            m.style.width = pct(mw, W);
+            m.style.height = pct(mh, H);
+            rtFillScanMask(m, cb, cbr, k, mx, my, mw, mh, em);
             divT.parentNode.insertBefore(m, divT);
             divT.setAttribute('data-masked', '1');
         }
@@ -1762,6 +1842,22 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             page.setAttribute('data-col-left', ok ? left : 'none');
             page.setAttribute('data-col-right', ok ? right : 'none');
             return ok ? { left: left, right: right } : null;
+        }
+
+        // Do at least 4 other long lines of the page end on this right edge
+        // (within 0.3 % of the page width)? True in a justified text column,
+        // false in a table column, whose lines are ragged.
+        function rtSharedRightEdge(page, left, right, own) {
+            if (!page) return true;
+            var pageW = page.offsetWidth || 1, n = 0;
+            var lines = page.querySelectorAll('div.t');
+            for (var i = 0; i < lines.length && n < 4; i++) {
+                var d = lines[i];
+                if (own.has(d) || !d.querySelector('span[data-trans-id]') || d.hasAttribute('data-rot')) continue;
+                var g = rtCacheGeometry(d);
+                if (Math.abs(g.right - right) <= 0.003 * pageW && (g.right - g.left) >= 0.5 * (right - left)) n++;
+            }
+            return n >= 4;
         }
 
         // Centered = clearly indented on BOTH sides by the same amount. A first
@@ -2016,6 +2112,16 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 if (rights[lineNo(slots[i])] >= paraRight - 0.02 * paraWidth) full++;
             }
             var justified = slots.length >= 2 && full >= Math.max(1, Math.ceil(0.6 * (slots.length - 1)));
+            // With one or two full lines the paragraph proves nothing by itself:
+            // its first line always "reaches" its own right edge. A table cell of
+            // two ragged lines was justified, its first line spread with wide
+            // gaps. Such a short block is justified only when other lines of the
+            // page end on the same right edge (a justified text column).
+            if (justified && slots.length <= 3) {
+                justified = rtSharedRightEdge(slots[0].closest('.pf'),
+                    Math.min.apply(null, geo.map(function (g) { return g.left; })), paraRight,
+                    new Set(all.map(function (s) { return s.closest('div.t'); })));
+            }
 
             // One font for the whole block: the font carrying the most characters
             // in the source paragraph (not the first line's, which may start
