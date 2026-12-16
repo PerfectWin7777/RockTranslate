@@ -496,7 +496,7 @@ _MAPSTO_RE = re.compile(r"(?<![0-9])7\s?→")
 
 # Bump whenever instrument_html output changes: cached workspaces built by an
 # older pipeline are then re-instrumented from the cached raw HTML.
-PIPELINE_VERSION = 34
+PIPELINE_VERSION = 39
 
 
 def parse_font_sizes(soup: BeautifulSoup) -> Dict[str, float]:
@@ -690,7 +690,11 @@ def _group_measured(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[
     for k, row in enumerate(rows):
         host_text = re.sub(r"</?[a-z_0-9]+>", "", "".join(texts.get(g, "") for g, _ in row["spans"])).strip()
         pieces = sorted(row.get("pieces") or [], key=lambda pc: pc.get("x") or 0.0)
-        if not pieces or len(host_text) > 2 or re.search(r"[^\W\d_]", host_text):
+        # An opening bracket or quote is no bullet: "[" + "16" + "], ByteNet [18]"
+        # opens a wrapped line of text, and taking it for a bullet split the
+        # paragraph, leaving its first line alone and squeezed.
+        if (not pieces or len(host_text) > 2 or re.search(r"[^\W\d_]", host_text)
+                or re.match(r"[\[({<“\"'‘«]", host_text)):
             continue
         body = next((pc for pc in pieces if re.search(r"[^\W\d_]{2,}", "".join(texts.get(g, "") for g, _ in pc["spans"]))), None)
         if body is None:
@@ -992,6 +996,15 @@ def join_paragraph_lines(lines: List[str]) -> str:
     return out
 
 
+_STYLE_CLASS_RE = re.compile(r"(fc|ff|fs|sc|ls|ws)[0-9a-f]+$")
+
+
+def _style_kind(cls: str) -> Optional[str]:
+    """Kind of a pdf2htmlEX style class ("ff" for ffa, "ls" for ls1f), else None."""
+    m = _STYLE_CLASS_RE.match(cls)
+    return m.group(1) if m else None
+
+
 def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str, str], Dict[str, int]]:
     """
     Instruments the raw HTML layout by applying the high-fidelity scaled grouping algorithm.
@@ -1116,10 +1129,13 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                         own = element.get("class")
                         # The innermost style wins: a black span (fc0) inside a
                         # blue line (fc1) is black. Inherited classes of the same
-                        # kind are dropped instead of accumulating.
-                        own_kinds = {re.match(r"[a-z]+", c).group(0) for c in own if re.match(r"(fc|ff|fs|sc)\d", c)}
-                        current_classes = [c for c in current_classes
-                                           if not (re.match(r"(fc|ff|fs|sc)\d", c) and re.match(r"[a-z]+", c).group(0) in own_kinds)]
+                        # kind are dropped instead of accumulating. pdf2htmlEX
+                        # numbers its classes in hex (ffa, ls1f): with "ffa ff2"
+                        # the later CSS rule (ffa) won, and a math span's "ðÞ"
+                        # drew as letters; with "ls5 ls0" an equation number
+                        # "(2)" kept the parentheses' wide spacing and lost "2)".
+                        own_kinds = {_style_kind(c) for c in own} - {None}
+                        current_classes = [c for c in current_classes if _style_kind(c) not in own_kinds]
                         current_classes.extend(own)
                     for child_node in list(element.contents):
                         flatten_element(child_node, current_classes)
@@ -1644,7 +1660,14 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
         // margin is not centered.
         function rtCenteredInColumn(g, col, pageW) {
             var gapL = g.left - col.left, gapR = col.right - g.right;
-            return gapL > 0.04 * pageW && gapR > 0.04 * pageW && Math.abs(gapL - gapR) < 0.015 * pageW;
+            if (gapL <= 0.04 * pageW || gapR <= 0.04 * pageW) return false;
+            if (Math.abs(gapL - gapR) < 0.015 * pageW) return true;
+            // Column edges come from line widths that overshoot the margin
+            // (justified LaTeX lines measure ~2 % wider): a line centered on the
+            // PAGE to 0.5 %, with clear room on both sides, is centered too.
+            // Without this the title of "Attention Is All You Need" was not.
+            return Math.abs((g.left + g.right) / 2 - pageW / 2) < 0.005 * pageW
+                && Math.abs(gapL - gapR) < 0.04 * pageW;
         }
 
         // Vertical extent of a line in page coordinates (unzoomed px)
@@ -1657,7 +1680,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
 
         // Extra width (px) a lone line may take on its right: up to the column
         // edge, never over another line of the same row (table cell, equation
-        // number...). 0 for centered lines and two-column pages.
+        // number...). Two-column pages get 0; a centered line gets room on both sides.
         function rtFreeRoomRight(divT) {
             var page = divT.closest('.pf');
             if (!page || divT.hasAttribute('data-rot')) return 0;
@@ -1666,15 +1689,20 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             var g = rtCacheGeometry(divT);
             if (g.left < col.left - 4 || g.right > col.right + 4) return 0;
             var em = 0.03 * page.offsetWidth;
-            if (rtCenteredInColumn(g, col, page.offsetWidth)) return 0;
-            var v = rtVerticalSpan(divT, page), limit = col.right;
+            var centered = rtCenteredInColumn(g, col, page.offsetWidth);
+            var v = rtVerticalSpan(divT, page), limit = col.right, limitL = col.left;
             page.querySelectorAll('div.t').forEach(function (d) {
                 if (d === divT || d.hasAttribute('data-rot')) return;
                 var dv = rtVerticalSpan(d, page);
                 if (Math.min(dv.bottom, v.bottom) - Math.max(dv.top, v.top) <= 0.3 * (v.bottom - v.top)) return;
                 var dg = rtCacheGeometry(d);
                 if (dg.left >= g.right - 1) limit = Math.min(limit, dg.left - 0.5 * em);
+                if (dg.right <= g.left + 1) limitL = Math.max(limitL, dg.right + 0.5 * em);
             });
+            // A centered line (title, heading) grows on both sides, then is
+            // re-centered: a longer translated title no longer shrinks to the
+            // width of the original one.
+            if (centered) return Math.max(0, 2 * Math.min(g.left - limitL, limit - g.right));
             return Math.max(0, limit - g.right);
         }
 
@@ -2001,7 +2029,12 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             var m = /matrix\(([-\d.e]+)/.exec(divT.style.transform || '');
             var curSx = m ? parseFloat(m[1]) : g.sx;
             var newW = divT.scrollWidth * curSx;
-            divT.style.left = (g.offsetLeft + (origW - newW) / 2) + 'px';
+            var leftPx = g.offsetLeft + (origW - newW) / 2;
+            // In % of the page box: printing lays pages out in pt (.x3 { left:
+            // 282pt } against 275px on screen), and a left in px drew the
+            // re-centered title of a printed PDF off to the left.
+            var box = divT.offsetParent;
+            divT.style.left = (box && box.offsetWidth) ? (100 * leftPx / box.offsetWidth) + '%' : leftPx + 'px';
         }
 
         // A page that receives text is no longer "waiting": drop its overlay
@@ -2125,6 +2158,17 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
 
                 // Clear skeletal loading animations once real DOM content is injected [1.2.6]
                 span.classList.remove('shimmer-line');
+
+                // Word gap of 0.25 em in all, as in reflowed paragraphs: the
+                // stylesheet's 0.25 em came on top of the font's own space,
+                // so translated titles and footers read "L'attention  est  tout".
+                try {
+                    var wsCtx = rtCtx();
+                    wsCtx.font = rtFontFor(span, null);
+                    var wsPx = parseFloat(getComputedStyle(span).fontSize) || 16;
+                    var wsExtra = Math.max(0, 0.25 * wsPx - wsCtx.measureText(' ').width);
+                    span.style.setProperty('word-spacing', wsExtra + 'px', 'important');
+                } catch (wsErr) { /* keep the stylesheet's spacing */ }
 
                 if (rowCells) {
                     var cellW = parseFloat(span.getAttribute('data-cell-w')) || 0;

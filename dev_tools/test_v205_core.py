@@ -807,3 +807,53 @@ def test_merge_range_outputs_rejects_unknown_layout():
     from rocktranslate.core.parallel_conversion import merge_range_outputs
     with pytest.raises(ValueError):
         merge_range_outputs(["<html><body>no pdf2htmlEX here</body></html>"])
+
+
+def test_equation_lines_are_not_sent_for_translation():
+    from rocktranslate.core.chunker import should_translate
+    # "IAT = S/n" and "(λmax − n)" as pdf2htmlEX extracts them from TeX math fonts
+    for formula in ("IAT ¼ S=n", "IAT = S=n", "λmax  n", "CR > 0.10"):
+        assert not should_translate(formula), formula
+    for prose in ("IAT < 1.5 corresponds to very high activity", "where λmax is the maximum eigenvalue",
+                  "AHP:", "Number of criteria", "where ‘S’ is the sum of the class values"):
+        assert should_translate(prose), prose
+
+
+def test_opening_bracket_is_not_a_bullet():
+    from rocktranslate.core.html_transformer import group_lines_into_paragraphs
+    # "... the Extended Neural GPU" / "[" "16" "], ByteNet [18] and ConvS2S [9], ..." :
+    # the bracket in its own fragment used to be taken for a bullet, which cut the
+    # paragraph and left its first line alone (squeezed once translated).
+    texts = {"a": "The goal of reducing sequential computation also forms the foundation of the Extended Neural GPU",
+             "br": "[", "n": "16",
+             "b": "], ByteNet [18] and ConvS2S [9], all of which use convolutional neural networks",
+             "c": "as basic building block, computing hidden representations in parallel for all"}
+    lines = [_mline("a", 60, 400, 100), _mline("br", 60, 64, 116), _mline("n", 64, 75, 116),
+             _mline("b", 75, 400, 116), _mline("c", 60, 400, 132)]
+    paras = group_lines_into_paragraphs(lines, texts)
+    first = next(p for p in paras if p[0]["spans"][0][0] == "a")
+    assert [l["spans"][0][0] for l in first] == ["a", "br", "c"]
+
+
+def test_nested_math_spans_keep_their_own_font_and_spacing(tmp_path):
+    from rocktranslate.core.html_transformer import instrument_html
+    # pdf2htmlEX numbers classes in hex: "ffa" (line font) + "ff2" (math font)
+    # kept both and the later CSS rule (ffa) won; "ls5 ... ls0" kept the wide
+    # spacing of the parentheses on the equation number "(2)".
+    raw = tmp_path / "eq.html"
+    raw.write_text(
+        '<html><head><style>.ff1{font-family:a}.ff2{font-family:b}.ffa{font-family:c}'
+        '.ls0{letter-spacing:0}.ls5{letter-spacing:40px}.fs0{font-size:40px}'
+        '.m0{transform:matrix(0.25,0,0,0.25,0,0)}</style></head><body><div id="page-container">'
+        '<div class="pf w0 h0" id="pf1" data-page-no="1"><div class="pc pc1 w0 h0">'
+        '<div class="t m0 x1 h2 y1 ffa fs0 fc0 sc0 ls0 ws0">a<span class="ff2 ls5">ðÞ'
+        '<span class="_ _d"> </span><span class="ff1 ls0">(2)</span></span></div>'
+        '<div class="t m0 x1 h2 y2 ff1 fs0 fc0 sc0 ls0 ws0">The words of a sentence after the equation.</div>'
+        '</div></div></div></body></html>', encoding="utf-8")
+    out = tmp_path / "out.html"
+    instrument_html(str(raw), str(out))
+    html = out.read_text(encoding="utf-8")
+    paren = re.search(r'<span class="([^"]*)">ðÞ</span>', html).group(1).split()
+    number = re.search(r'<span class="([^"]*)">\(2\)</span>', html).group(1).split()
+    assert "ff2" in paren and "ffa" not in paren
+    assert "ls0" in number and "ls5" not in number and "ff2" not in number

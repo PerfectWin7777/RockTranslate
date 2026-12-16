@@ -89,8 +89,24 @@ def should_translate(text: str) -> bool:
         has_real_word = re.search(r"[^\W\d_]{5,}", plain) is not None
         if wordy / len(visible) < 0.3 and not has_real_word:
             return False
+        # An equation line whose only words are acronyms, operator names or
+        # Greek-led symbols ("IAT = S/n", "λmax − n"): nothing to translate, and
+        # rewriting it in a text font loses the math font's glyphs.
+        if _MATH_SIGN_RE.search(plain) and not any(_is_prose_word(w) for w in re.findall(r"[^\W\d_]{3,}", plain)):
+            return False
 
     return True
+
+
+# "¼" is how pdf2htmlEX extracts "=" from TeX math fonts.
+_MATH_SIGN_RE = re.compile(r"[=¼<>≤≥±×÷∑∏∫√≈≠∈∂∇+−]|[α-ωΑ-Ω]")
+
+
+def _is_prose_word(word: str) -> bool:
+    """A word a translator would translate: not an acronym, an operator name or a symbol like "λmax"."""
+    if word.isupper() or word.lower() in _MATH_OPERATOR_WORDS:
+        return False
+    return not re.search(r"[α-ωΑ-Ω]", word)
 
 
 

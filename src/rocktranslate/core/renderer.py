@@ -249,7 +249,7 @@ def apply_translations_offline(
         }
 
         var k = 0;
-        (function nextPage() {
+        function nextPage() {
             if (k >= perPage.length) { finish(); return; }
             perPage[k].forEach(function (id) {
                 if (window.applyTranslation) window.applyTranslation(id, cliTranslations[id]);
@@ -257,7 +257,19 @@ def apply_translations_offline(
             k += 1;
             progress.done = k;
             setTimeout(nextPage, 0);   // let the browser breathe (and the client poll)
-        })();
+        }
+        // Original lines are measured with their real fonts: a centered title
+        // measured in a fallback font was re-centered off the middle once the
+        // embedded font arrived. A font that never loads holds nothing up.
+        var loads = [];
+        if (document.fonts) document.fonts.forEach(function (f) {
+            try { loads.push(f.load().catch(function () {})); } catch (e) {}
+        });
+        var facesLoaded = document.fonts ? Promise.race([
+            Promise.all(loads),
+            new Promise(function (resolve) { setTimeout(resolve, 5000); })
+        ]) : Promise.resolve();
+        facesLoaded.then(nextPage, nextPage);
     });
     </script>
     """.replace("__RT_TRANSLATIONS__", translations_json)
