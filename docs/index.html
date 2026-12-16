@@ -401,24 +401,31 @@
                     <button type="button" class="showcase-tab-btn" data-showcase="ge">
                         <span>🇩🇪 English → German</span>
                     </button>
+                    <button type="button" class="showcase-tab-btn" data-showcase="geo">
+                        <span>🪨 Geology: English → French</span>
+                    </button>
                 </div>
 
                 <!-- Showcase Display Frame -->
                 <div class="showcase-display-card">
                     <div class="showcase-meta-bar">
                         <div class="showcase-meta-left">
-                            <h4 id="showcase-meta-title">English to French — Elsevier Earth-Sciences Multi-Column</h4>
-                            <p id="showcase-meta-desc">Full stratigraphic diagram retention, precise geological nomenclature, and auto-scaled double columns without paragraph overlapping.</p>
+                            <h4 id="showcase-meta-title">English to French — Attention Is All You Need (arXiv), Title &amp; Abstract</h4>
+                            <p id="showcase-meta-desc">Title, author block, abstract and footnotes translated in place, with every equation, symbol and footnote marker kept where it was.</p>
+                            <p id="showcase-credit" class="showcase-credit" hidden>Page 8 of Wabo Defo PL, Nsangou Ngapna M, Balla Ateba MC and Owona S, “Integration of the relative active tectonic index and analytic hierarchy process for assessing active deformation in the Bafoussam–Mamfe region (West Cameroon)”, Geological Magazine, Cambridge University Press, <a href="https://doi.org/10.1017/S0016756826100880" target="_blank" rel="noopener noreferrer">doi:10.1017/S0016756826100880</a>, © The Author(s) 2026, <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>. Shown translated into French by RockTranslate.</p>
                         </div>
                         <div class="showcase-badges">
                             <span class="showcase-badge highlight" id="badge-lang">English → French</span>
-                            <span class="showcase-badge" id="badge-format">Elsevier Double-Column</span>
-                            <span class="showcase-badge" id="badge-expansion">+22% Word Expansion Managed</span>
+                            <span class="showcase-badge" id="badge-format">arXiv Paper</span>
+                            <span class="showcase-badge" id="badge-expansion">Equations Kept Intact</span>
                         </div>
                     </div>
 
                     <div class="showcase-img-viewer" id="showcase-viewer" title="Click to view full screen zoom">
-                        <img src="assets/web/comparison_fr.webp" data-full="assets/readme_comparison_en_to_fr.png" alt="Scientific paper translated from English to French with its two-column layout kept" id="showcase-main-img" width="1600" height="1070" loading="lazy">
+                        <picture>
+                            <source id="showcase-src-avif" type="image/avif" srcset="assets/web/comparison_fr-800.avif 800w, assets/web/comparison_fr.avif 1600w" sizes="(max-width: 1260px) 100vw, 1220px">
+                            <img src="assets/web/comparison_fr.webp" srcset="assets/web/comparison_fr-800.webp 800w, assets/web/comparison_fr.webp 1600w" sizes="(max-width: 1260px) 100vw, 1220px" data-full="assets/web/comparison_fr-zoom.webp" alt="Attention Is All You Need translated from English to French with its layout kept" id="showcase-main-img" width="1600" height="1070" loading="lazy" decoding="async">
+                        </picture>
                         <div class="showcase-viewer-hint">
                             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"></circle><line x1="21" y1="21" x2="16.65" y2="16.65"></line><line x1="11" y1="8" x2="11" y2="14"></line><line x1="8" y1="11" x2="14" y2="11"></line></svg>
                             <span>Click to inspect in high-resolution zoom</span>

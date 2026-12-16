@@ -850,6 +850,18 @@ body {
     color: var(--text-secondary);
 }
 
+.showcase-meta-left .showcase-credit {
+    margin-top: 6px;
+    font-size: 0.74rem;
+    line-height: 1.45;
+    color: var(--text-tertiary, var(--text-secondary));
+}
+
+.showcase-credit a {
+    color: inherit;
+    text-decoration: underline;
+}
+
 .showcase-badges {
     display: flex;
     align-items: center;
@@ -882,10 +894,11 @@ body {
 .showcase-img-viewer img {
     display: block;
     width: 100%;
+    height: auto;  /* the width/height attributes then only reserve the aspect ratio */
     max-height: 720px;
     object-fit: contain;
     margin: 0 auto;
-    transition: transform 0.3s ease;
+    transition: transform 0.3s ease, opacity 0.15s ease;
 }
 
 .showcase-img-viewer:hover img {

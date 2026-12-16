@@ -60,27 +60,29 @@ document.addEventListener('DOMContentLoaded', () => {
     // ── 3. INTERACTIVE SHOWCASE COMPARISON TABS ──
     const showcaseTabs = document.querySelectorAll('.showcase-tab-btn');
     const showcaseImg = document.getElementById('showcase-main-img');
+    const showcaseAvif = document.getElementById('showcase-src-avif');
     const showcaseTitle = document.getElementById('showcase-meta-title');
     const showcaseDesc = document.getElementById('showcase-meta-desc');
+    const showcaseCredit = document.getElementById('showcase-credit');
     const badgeLang = document.getElementById('badge-lang');
     const badgeFormat = document.getElementById('badge-format');
     const badgeExpansion = document.getElementById('badge-expansion');
 
+    // Each demo comes in 800 and 1600 px wide, as AVIF and WebP, plus a
+    // 2800 px WebP for the zoom. h is the height of the 1600 px image.
     const showcaseData = {
         fr: {
-            title: "English to French — Elsevier Earth-Sciences Multi-Column",
-            desc: "Full stratigraphic diagram retention, precise geological nomenclature, and auto-scaled double columns without paragraph overlapping.",
-            img: "assets/web/comparison_fr.webp",
-            full: "assets/readme_comparison_en_to_fr.png",
+            title: "English to French — Attention Is All You Need (arXiv), Title & Abstract",
+            desc: "Title, author block, abstract and footnotes translated in place, with every equation, symbol and footnote marker kept where it was.",
+            h: 1070,
             lang: "English → French",
-            format: "Elsevier Double-Column",
-            expansion: "+22% Word Expansion Managed"
+            format: "arXiv Paper",
+            expansion: "Equations Kept Intact"
         },
         spa: {
             title: "English to Spanish — Elsevier Complex Layout & Headers",
             desc: "Zero-drift reconstruction of publisher mastheads, author affiliations, and nested subheadings under high character count variance.",
-            img: "assets/web/comparison_spa.webp",
-            full: "assets/readme_comparison_en_to_spa.png",
+            h: 1102,
             lang: "English → Spanish",
             format: "Elsevier Standard",
             expansion: "+18% Word Expansion Managed"
@@ -88,8 +90,7 @@ document.addEventListener('DOMContentLoaded', () => {
         jn: {
             title: "English to Japanese — Attention Is All You Need (arXiv)",
             desc: "Flawless rendering of multi-head attention equations, CJK typography proportions, and vertical/horizontal glyph alignment.",
-            img: "assets/web/comparison_jn.webp",
-            full: "assets/readme_comparison_en_to_jn.png",
+            h: 1070,
             lang: "English → Japanese (CJK)",
             format: "arXiv Two-Column AI Paper",
             expansion: "Double-Byte Glyphs Scaled"
@@ -97,44 +98,91 @@ document.addEventListener('DOMContentLoaded', () => {
         ge: {
             title: "English to German — Elsevier Mechanics Tables & Vectors",
             desc: "Handling high-density German compound nouns (+30% expansion) while keeping mathematical equations and tabular borders completely intact.",
-            img: "assets/web/comparison_ge.webp",
-            full: "assets/readme_comparison_en_to_ge.png",
+            h: 1132,
             lang: "English → German",
             format: "Elsevier Tabular Layout",
             expansion: "+29% Word Expansion Managed"
+        },
+        geo: {
+            title: "English to French — Geological Magazine: Equations, Matrix & Table",
+            desc: "A dense two-column geology page: numbered equations, a pairwise comparison matrix, inline math and a shaded table, all kept in place while the prose and the table are translated.",
+            h: 1162,
+            lang: "English → French",
+            format: "Cambridge Two-Column",
+            expansion: "Matrix & Table Kept",
+            credit: true
         }
     };
 
-    if (showcaseTabs.length > 0) {
+    const showcaseSizes = '(max-width: 1260px) 100vw, 1220px';
+    const showcaseSrcset = (key, ext) =>
+        `assets/web/comparison_${key}-800.${ext} 800w, assets/web/comparison_${key}.${ext} 1600w`;
+    // The format the browser picked for the first demo is the one to fetch for the others.
+    const showcaseExt = () => /\.avif$/.test(showcaseImg.currentSrc || '') ? 'avif' : 'webp';
+    const showcaseLoaded = {};
+
+    // Fetch and decode one demo without showing it; resolves once it can be painted at once.
+    const loadShowcase = (key) => {
+        if (!showcaseLoaded[key]) {
+            const probe = new Image();
+            probe.sizes = showcaseSizes;
+            probe.srcset = showcaseSrcset(key, showcaseExt());
+            showcaseLoaded[key] = probe.decode().catch(() => {});
+        }
+        return showcaseLoaded[key];
+    };
+
+    if (showcaseImg && showcaseTabs.length > 0) {
+        // Once the first demo is on screen, fetch the others in the background,
+        // so a tab shows its page at once instead of waiting for the network.
+        const prefetchOthers = () => {
+            const run = () => Object.keys(showcaseData).forEach(loadShowcase);
+            if ('requestIdleCallback' in window) requestIdleCallback(run, { timeout: 2000 }); else setTimeout(run, 300);
+        };
+        const whenFirstShown = () => {
+            if (showcaseImg.complete && showcaseImg.naturalWidth) prefetchOthers();
+            else showcaseImg.addEventListener('load', prefetchOthers, { once: true });
+        };
+        if ('IntersectionObserver' in window) {
+            const io = new IntersectionObserver((entries) => {
+                if (entries.some(e => e.isIntersecting)) { io.disconnect(); whenFirstShown(); }
+            }, { rootMargin: '400px 0px' });
+            io.observe(showcaseImg);
+        } else {
+            whenFirstShown();
+        }
+
+        let showcaseWanted = null;
         showcaseTabs.forEach(btn => {
+            // A pointer over a tab is a strong hint: start that demo now.
+            btn.addEventListener('pointerenter', () => loadShowcase(btn.getAttribute('data-showcase')));
             btn.addEventListener('click', () => {
                 const targetKey = btn.getAttribute('data-showcase');
                 const data = showcaseData[targetKey];
                 if (!data) return;
 
-                // Update active tab button
                 showcaseTabs.forEach(b => b.classList.remove('active'));
                 btn.classList.add('active');
+                showcaseTitle.textContent = data.title;
+                showcaseDesc.textContent = data.desc;
+                if (showcaseCredit) showcaseCredit.hidden = !data.credit;
+                badgeLang.textContent = data.lang;
+                badgeFormat.textContent = data.format;
+                badgeExpansion.textContent = data.expansion;
 
-                // Smooth fade transition on image
-                if (showcaseImg) {
-                    showcaseImg.style.opacity = '0.3';
-                    showcaseImg.style.transform = 'scale(0.99)';
-
-                    setTimeout(() => {
-                        showcaseImg.src = data.img;
-                        showcaseImg.dataset.full = data.full;  // zoom uses the full-resolution PNG
-                        showcaseImg.alt = data.title;
-                        showcaseTitle.textContent = data.title;
-                        showcaseDesc.textContent = data.desc;
-                        badgeLang.textContent = data.lang;
-                        badgeFormat.textContent = data.format;
-                        badgeExpansion.textContent = data.expansion;
-
-                        showcaseImg.style.opacity = '1';
-                        showcaseImg.style.transform = 'scale(1)';
-                    }, 150);
-                }
+                showcaseWanted = targetKey;
+                showcaseImg.style.opacity = '0.3';
+                // Swap only once the new page is decoded, so it never paints half loaded.
+                loadShowcase(targetKey).then(() => {
+                    if (showcaseWanted !== targetKey) return;  // another tab was clicked meanwhile
+                    if (showcaseAvif) showcaseAvif.srcset = showcaseSrcset(targetKey, 'avif');
+                    showcaseImg.srcset = showcaseSrcset(targetKey, 'webp');
+                    showcaseImg.src = `assets/web/comparison_${targetKey}.webp`;
+                    showcaseImg.height = data.h;
+                    showcaseImg.dataset.full = `assets/web/comparison_${targetKey}-zoom.webp`;
+                    showcaseImg.alt = data.title;
+                    showcaseImg.style.opacity = '1';
+                });
             });
         });
     }
@@ -146,10 +194,22 @@ document.addEventListener('DOMContentLoaded', () => {
     const showcaseViewer = document.getElementById('showcase-viewer');
 
     if (showcaseViewer && lightbox && lightboxImg) {
+        showcaseViewer.addEventListener('pointerenter', () => {
+            const currentImg = document.getElementById('showcase-main-img');
+            if (currentImg && currentImg.dataset.full) new Image().src = currentImg.dataset.full;
+        });
         showcaseViewer.addEventListener('click', () => {
             const currentImg = document.getElementById('showcase-main-img');
             if (currentImg) {
-                lightboxImg.src = currentImg.dataset.full || currentImg.src;
+                // Show the page already on screen at once, then the sharper zoom once decoded.
+                const full = currentImg.dataset.full || currentImg.currentSrc || currentImg.src;
+                lightboxImg.src = currentImg.currentSrc || currentImg.src;
+                lightboxImg.dataset.want = full;
+                const sharp = new Image();
+                sharp.src = full;
+                sharp.decode().then(() => {
+                    if (lightboxImg.dataset.want === full) lightboxImg.src = full;
+                }).catch(() => {});
                 lightbox.classList.add('active');
                 document.body.style.overflow = 'hidden';
             }
