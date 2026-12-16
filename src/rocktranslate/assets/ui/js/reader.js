@@ -1422,6 +1422,9 @@
         // Ctrl+V outside a text field: open the PDF that was copied (file, path or link)
         if (ctrl && !e.shiftKey && !e.altKey && k === 'v' && !isEditable(e.target)) return () => RT.openClipboard();
         if (!RT.docOpen()) return null;
+        // Document tabs, as in a browser: Ctrl+Tab / Ctrl+Shift+Tab to change, Ctrl+W to close
+        if (ctrl && !e.altKey && k === 'tab') return () => RT.cycleTab(e.shiftKey ? -1 : 1);
+        if (ctrl && !e.shiftKey && !e.altKey && k === 'w') return () => RT.closeTab(RT.store().activePath);
         if (ctrl && !e.shiftKey && k === 't') return () => runOnSelection('translate');
         if (ctrl && !e.shiftKey && k === 'e') return () => runOnSelection('explain');
         if (ctrl && !e.shiftKey && k === 'l') return () => runOnSelection('chat');
@@ -1475,6 +1478,13 @@
             if (next) RT.api().extract_pdf(next.path);
             else window.dispatchEvent(new CustomEvent('trigger-close-document'));
         }
+    };
+
+    RT.cycleTab = function (step) {
+        const store = RT.store(), n = store.tabs.length;
+        if (n < 2) return;
+        const i = store.tabs.findIndex((t) => t.path === store.activePath);
+        RT.switchTab(store.tabs[((i < 0 ? 0 : i) + step + n) % n].path);
     };
 
     // ── Command palette ──────────────────────────────────────────────────────
