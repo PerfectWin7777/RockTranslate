@@ -20,6 +20,7 @@
 .rt-tab:hover { background: var(--rt-surface-2); }
 .rt-tab.active { background: var(--rt-surface); border-color: var(--rt-border); color: var(--rt-text); font-weight: 600; }
 .rt-tab-name { overflow: hidden; text-overflow: ellipsis; }
+.rt-tab-dirty { color: var(--rt-accent, #2563eb); font-size: 10px; line-height: 1; margin-left: -2px; }
 .rt-tab-close, .rt-tab-new {
     border: none; background: transparent; color: var(--rt-text-3); cursor: pointer; border-radius: 4px; font-size: 11px; padding: 2px 5px;
 }

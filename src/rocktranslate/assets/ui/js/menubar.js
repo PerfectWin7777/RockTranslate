@@ -213,7 +213,10 @@ function menubarController() {
         async quitApplication() {
             this.closeAll();
             const i18n = Alpine.store('i18n');
-            const confirmed = await Alpine.store('dialogs').confirm(i18n.translate('quit_confirm_msg'));
+            // Unsaved annotations: "Save changes?" stands for the quit question
+            const confirmed = (window.RT && RT.unsaved && RT.unsaved())
+                ? await RT.confirmLeave()
+                : await Alpine.store('dialogs').confirm(i18n.translate('quit_confirm_msg'));
             if (confirmed) {
                 if (window.pywebview && window.pywebview.api && window.pywebview.api.quit_application) {
                     window.pywebview.api.quit_application();

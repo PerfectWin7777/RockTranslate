@@ -158,6 +158,23 @@ def main() -> None:
 
     window.events.closed += on_window_closed
 
+    # Unsaved annotations: the interface asks "Save changes?" (Save / Don't
+    # save / Cancel) and closes the window itself once answered.
+    def on_window_closing():
+        if getattr(api, "_unsaved_changes", False) and not getattr(api, "_force_close", False):
+            def ask() -> None:
+                try:
+                    window.evaluate_js("window.dispatchEvent(new CustomEvent('confirm-leave', "
+                                       "{ detail: { action: 'quit' } }))")
+                except Exception as e:
+                    logger.error(f"Could not ask about unsaved changes: {e}")
+            # Off the closing handler: evaluate_js waits on the UI thread
+            threading.Thread(target=ask, daemon=True).start()
+            return False
+        return True
+
+    window.events.closing += on_window_closing
+
     # 3. Double-layer transition: Close splash and reveal main window upon completion
     def on_window_loaded() -> None:
         api._ui_ready = True

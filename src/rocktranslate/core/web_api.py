@@ -95,7 +95,9 @@ class RockTranslateAPI(HistoryApiMixin, ConfigApiMixin, PreferencesApiMixin, Rea
     def quit_application(self) -> None:
         """
         Ferme proprement l'application de bureau et libère toutes les ressources.
+        L'interface a déjà demandé confirmation (et « Enregistrer les modifications ? »).
         """
+        self._force_close = True
         if self._window:
             self._window.destroy()
 

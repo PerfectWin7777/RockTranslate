@@ -1459,24 +1459,29 @@
         store.activePath = path;
         store.currentPage = 1;
     });
-    window.addEventListener('trigger-close-document', () => { RT.flushPosition(); const s = Alpine.store('reader'); s.activePath = null; });
+    // The document is left only once confirmed: closeDocument() clears activePath
+    window.addEventListener('trigger-close-document', () => RT.flushPosition());
     window.addEventListener('trigger-file-picker', () => RT.flushPosition());
-    RT.switchTab = function (path) {
+    // Leaving the open document asks "Save changes?" first (RT.confirmLeave)
+    const mayLeave = () => (RT.confirmLeave ? RT.confirmLeave() : Promise.resolve(true));
+    RT.switchTab = async function (path) {
         const store = RT.store();
         if (path === store.activePath) return;
         if (Alpine.store('trans').running) { RT.toast(RT.t('rd_busy_switch'), 'warning', 4000); return; }
+        if (!(await mayLeave())) return;
         RT.flushPosition();
-        RT.api().extract_pdf(path);
+        RT.api().extract_pdf(path, true);
     };
-    RT.closeTab = function (path) {
+    RT.closeTab = async function (path) {
         const store = RT.store();
         if (path === store.activePath && Alpine.store('trans').running) { RT.toast(RT.t('rd_busy_switch'), 'warning', 4000); return; }
+        if (path === store.activePath && !(await mayLeave())) return;
         const i = store.tabs.findIndex((t) => t.path === path);
         store.tabs = store.tabs.filter((t) => t.path !== path);
         if (path === store.activePath) {
             const next = store.tabs[Math.min(i, store.tabs.length - 1)];
-            if (next) RT.api().extract_pdf(next.path);
-            else window.dispatchEvent(new CustomEvent('trigger-close-document'));
+            if (next) RT.api().extract_pdf(next.path, true);
+            else window.dispatchEvent(new CustomEvent('trigger-close-document', { detail: { asked: true } }));
         }
     };
 

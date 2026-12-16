@@ -58,6 +58,7 @@
         const m = model(); if (!m || !m.history.length) return false;
         m.shapes = JSON.parse(m.history.pop());
         if (selected && !find(selected)) selected = null;
+        const st = vstore(); if (st) st.dirty = true;
         renderAll();
         return true;
     }
@@ -337,6 +338,13 @@
         return true;
     }
 
+    /** The document is left without saving: its shapes go. */
+    function discard() {
+        const k = docKey(); if (k) docs.delete(k);
+        selected = null; drag = null;
+        renderAll();
+    }
+
     /** What save_annotated_pdf receives: the shapes, page-fraction coordinates. */
     function exportList() {
         return shapes().filter((s) => !tooSmall(s)).map((s) => ({
@@ -394,7 +402,7 @@
     window.RT = window.RT || {};
     window.RT.shapes = {
         KINDS, WIDTHS, FILLS,
-        setTool, stop, setWidth, setFill, onColor, undo, removeSelected,
+        setTool, stop, setWidth, setFill, onColor, undo, removeSelected, discard,
         hasSelection: () => !!(selected && find(selected)),
         canUndo: () => { const m = model(); return !!(m && m.history.length); },
         undoFirst: () => active() || !pdfjsCanUndo,

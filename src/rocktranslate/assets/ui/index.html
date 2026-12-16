@@ -72,7 +72,7 @@
     @trigger-show-api-config.window="$store.modals.open('api_config')"
     @trigger-show-trans-range.window="$store.modals.open('range_settings')"
     @trigger-show-properties.window="$store.modals.open('properties_modal')"
-    @trigger-reset-settings.window="resetSettingsToDefault()" @trigger-close-document.window="closeDocument()">
+    @trigger-reset-settings.window="resetSettingsToDefault()" @trigger-close-document.window="closeDocument($event.detail)">
 
     <!-- 1. Top Global Menu Bar Mount Point -->
     <div id="menubar-mount"></div>
@@ -208,6 +208,22 @@
                     });
                 },
 
+                // Several buttons: resolves the id of the one pressed, 'cancel' otherwise
+                choices: [],
+                choose(message, title, choices) {
+                    this.mode = 'choice';
+                    this.message = message;
+                    this.title = title || 'RockTranslate';
+                    this.choices = choices || [];
+                    this.isOpen = true;
+                    setTimeout(() => { const el = document.querySelector('.dialog-btn-confirm[data-choice]'); if (el) el.focus(); }, 60);
+                    return new Promise((resolve) => { this.resolvePromise = resolve; });
+                },
+                handleChoice(id) {
+                    this.isOpen = false;
+                    if (this.resolvePromise) this.resolvePromise(id);
+                },
+
                 handleConfirm() {
                     this.isOpen = false;
                     if (this.resolvePromise) this.resolvePromise(this.mode === 'prompt' ? this.inputValue : true);
@@ -215,7 +231,7 @@
 
                 handleCancel() {
                     this.isOpen = false;
-                    if (this.resolvePromise) this.resolvePromise(this.mode === 'prompt' ? null : false);
+                    if (this.resolvePromise) this.resolvePromise(this.mode === 'prompt' ? null : (this.mode === 'choice' ? 'cancel' : false));
                 }
             });
 
@@ -549,10 +565,16 @@
                     }
                 },
 
-              async  closeDocument() {
+              async  closeDocument(detail) {
                     const i18n = Alpine.store('i18n');
-                    const confirmed = await Alpine.store('dialogs').confirm(i18n.translate('close_doc_confirm_msg'));
+                    // Unsaved annotations: "Save changes?" replaces the plain confirmation.
+                    // The last tab closed has already asked (detail.asked).
+                    const confirmed = (detail && detail.asked) ? true
+                        : window.RT && RT.unsaved && RT.unsaved()
+                        ? await RT.confirmLeave()
+                        : await Alpine.store('dialogs').confirm(i18n.translate('close_doc_confirm_msg'));
                     if (confirmed) {
+                        Alpine.store('reader').activePath = null;
                         // Force-halt any active threads on closing documents
                         window.pywebview.api.cancel_translation();
                         // Triggers cleanup and state resets on the python backend
@@ -653,10 +675,16 @@
             <input id="rt-dialog-input" class="rt-input" x-show="$store.dialogs.mode === 'prompt'"
                 :type="$store.dialogs.inputType" x-model="$store.dialogs.inputValue"
                 @keydown.enter.prevent="$store.dialogs.handleConfirm()" style="margin: -12px 0 20px 0;">
-            <div class="dialog-footer-actions">
+            <div class="dialog-footer-actions" x-show="$store.dialogs.mode !== 'choice'">
                 <button class="dialog-btn dialog-btn-cancel" @click="$store.dialogs.handleCancel()"
                     x-text="$store.i18n.translate('cancel_btn')"></button>
                 <button class="dialog-btn dialog-btn-confirm" @click="$store.dialogs.handleConfirm()">OK</button>
+            </div>
+            <div class="dialog-footer-actions" x-show="$store.dialogs.mode === 'choice'">
+                <template x-for="c in $store.dialogs.choices" :key="c.id">
+                    <button class="dialog-btn" :class="c.primary ? 'dialog-btn-confirm' : 'dialog-btn-cancel'" :data-choice="c.id"
+                        @click="$store.dialogs.handleChoice(c.id)" x-text="c.label"></button>
+                </template>
             </div>
         </div>
     </div>

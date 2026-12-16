@@ -117,6 +117,21 @@
     });
     const vstore = () => (window.Alpine ? Alpine.store('viewer') : null);
 
+    // Python knows about unsaved changes: the window's close button and the
+    // documents opened from outside (dialog, drop, Explorer) ask first.
+    let pushedDirty = null;
+    function pushDirty() {
+        const s = vstore(); if (!s) return;
+        const d = !!s.dirty;
+        const api = window.pywebview && window.pywebview.api;
+        if (d === pushedDirty || !api || !api.set_unsaved_changes) return;
+        pushedDirty = d;
+        try { api.set_unsaved_changes(d); } catch (e) { pushedDirty = null; }
+    }
+    document.addEventListener('alpine:initialized', () => { Alpine.effect(() => { void Alpine.store('viewer').dirty; pushDirty(); }); });
+    window.addEventListener('python-api-ready', () => { pushedDirty = null; pushDirty(); });
+    setInterval(pushDirty, 2000);      // the bridge may come after the first change
+
     let attached = null;
     function attach() {
         const a = app();
@@ -135,6 +150,12 @@
             if (d && typeof d.hasSomethingToUndo === 'boolean') s.dirty = s.dirty || d.hasSomethingToUndo;
         });
         a.eventBus.on('sidebarviewchanged', (ev) => { s.thumbs = ev.view === SIDEBAR.thumbs; });
+        // Form fields typed in, editors added or moved: the document has changes to save
+        const storage = a.pdfDocument.annotationStorage;
+        if (storage) {
+            const prev = storage.onSetModified;
+            storage.onSetModified = function () { if (prev) prev.apply(this, arguments); s.dirty = true; };
+        }
     }
     setInterval(attach, 400);
 
@@ -267,9 +288,61 @@
             // Rectangles, ellipses, lines and arrows become PDF annotations in Python
             const shapes = window.RT.shapes ? RT.shapes.exportList() : [];
             const res = await api.save_annotated_pdf(b64, JSON.stringify(shapes));
-            if (res && res.status === 'success') { const s = vstore(); if (s) s.dirty = false; }
+            if (res && res.status === 'success') markSaved();
+            return (res && res.status) || 'error';
+        },
+
+        /** Unsaved annotations in the open document (shapes, pen, text boxes, forms…). */
+        unsaved() { const s = vstore(); return !!(s && s.dirty && ready()); },
+
+        /** Forget the unsaved annotations: the document is about to be left. */
+        discard() {
+            const a = app();
+            try { if (a && a.pdfDocument && a.pdfDocument.annotationStorage.resetModified) a.pdfDocument.annotationStorage.resetModified(); } catch (e) { }
+            if (window.RT.shapes) RT.shapes.discard();
+            const s = vstore(); if (s) s.dirty = false;
+        },
+
+        /**
+         * "Save changes?" before the document is left: true when it may be
+         * left (saved or discarded), false to stay.
+         */
+        async confirmLeave() {
+            if (!viewer.unsaved()) return true;
+            if (leaving) return leaving;
+            leaving = (async () => {
+                const dialogs = Alpine.store('dialogs');
+                const name = (window.RT.store && (RT.store().tabs.find((x) => x.path === RT.store().activePath) || {}).name) || '';
+                const pick = await dialogs.choose(t('rb_unsaved_msg', { name }), t('rb_unsaved_title'), [
+                    { id: 'cancel', label: t('cancel_btn') },
+                    { id: 'discard', label: t('rb_unsaved_discard') },
+                    { id: 'save', label: t('rb_unsaved_save'), primary: true },
+                ]);
+                if (pick === 'discard') { viewer.discard(); return true; }
+                if (pick === 'save') return (await viewer.saveAnnotated()) === 'success';
+                return false;
+            })();
+            try { return await leaving; } finally { leaving = null; }
         },
     };
+
+    let leaving = null;
+
+    function markSaved() {
+        const a = app();
+        // PDF.js would otherwise still hold the page on reload ("leave the page?")
+        try { if (a && a.pdfDocument && a.pdfDocument.annotationStorage.resetModified) a.pdfDocument.annotationStorage.resetModified(); } catch (e) { }
+        const s = vstore(); if (s) s.dirty = false;
+    }
+
+    // Python asks (a document opened from outside, the window closing)
+    window.addEventListener('confirm-leave', async (e) => {
+        const d = e.detail || {};
+        const api = window.pywebview && window.pywebview.api;
+        if (!(await viewer.confirmLeave()) || !api) return;
+        if (d.action === 'open' && d.path) api.extract_pdf(d.path, true);
+        else if (d.action === 'quit') api.window_force_close();
+    });
 
     function toBase64(u8) {
         let out = '';
@@ -280,4 +353,6 @@
 
     window.RT = window.RT || {};
     window.RT.viewer = viewer;
+    window.RT.unsaved = () => viewer.unsaved();
+    window.RT.confirmLeave = () => viewer.confirmLeave();
 })();

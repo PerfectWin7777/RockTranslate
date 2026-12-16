@@ -729,3 +729,24 @@ def test_save_annotated_pdf_reads_shapes_json():
     assert _parse_shapes("") == [] and _parse_shapes("{") == [] and _parse_shapes('{"a": 1}') == []
     assert _parse_shapes('[{"kind": "rect"}, 3, "x"]') == [{"kind": "rect"}]
     assert _parse_shapes("[" + ",".join(["{}"] * 6000) + "]") == [{}] * 5000
+
+
+def test_open_with_unsaved_annotations_asks_first(monkeypatch):
+    """Another document opened over unsaved annotations: the interface asks first."""
+    from rocktranslate.core.api.translation_api import TranslationApiMixin
+    api = TranslationApiMixin()
+    sent, started = [], []
+    monkeypatch.setattr(api, "_send_js", sent.append, raising=False)
+    monkeypatch.setattr(api, "_run_extraction", started.append, raising=False)
+    api.set_unsaved_changes(True)
+    api.extract_pdf("/tmp/other.pdf")
+    assert started == [] and len(sent) == 1
+    assert "confirm-leave" in sent[0] and '"action": "open"' in sent[0] and "/tmp/other.pdf" in sent[0]
+    # answered (saved or discarded): the interface opens it with force=True
+    api.extract_pdf("/tmp/other.pdf", True)
+    import time
+    for _ in range(50):
+        if started:
+            break
+        time.sleep(0.01)
+    assert started == ["/tmp/other.pdf"]

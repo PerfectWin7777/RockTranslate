@@ -72,15 +72,18 @@ class TranslationApiMixin:
         # Mutual exclusion lock to prevent concurrent overlapping translation runs
         self._thread_lock = threading.Lock()
 
-    # ==============================================================================
-    # 1. BACKGROUND LAYOUT EXTRACTION WORKER
-    # ==============================================================================
+        # The open document has annotations not saved yet (told by the interface)
+        self._unsaved_changes: bool = False
 
     # ==============================================================================
     # 1. BACKGROUND LAYOUT EXTRACTION WORKER
     # ==============================================================================
 
-    def extract_pdf(self, file_path: str) -> None:
+    # ==============================================================================
+    # 1. BACKGROUND LAYOUT EXTRACTION WORKER
+    # ==============================================================================
+
+    def extract_pdf(self, file_path: str, force: bool = False) -> None:
         """
         Launches a background daemon thread to convert, parse, and instrument
         the layout structure of a target PDF document. This prevents the main
@@ -88,7 +91,16 @@ class TranslationApiMixin:
 
         Args:
             file_path: Absolute filesystem path to the target PDF document.
+            force: True once the user has answered "Save changes?" (or the
+                open document has nothing to save).
         """
+        # The open document has unsaved annotations: the interface asks
+        # "Save changes?" first, then opens the file itself (force=True).
+        if not force and getattr(self, "_unsaved_changes", False) and file_path:
+            import json as _json
+            self._send_js("window.dispatchEvent(new CustomEvent('confirm-leave', { detail: "
+                          + _json.dumps({"action": "open", "path": str(file_path)}) + " }))")
+            return
         # The same file requested twice in a row (double click, drop + dialog):
         # opened once, the duplicate is ignored.
         now = time.monotonic()
@@ -1274,11 +1286,16 @@ class TranslationApiMixin:
                         logger.warning(f"Could not delete raw HTML file: {e}")
 
 
+    def set_unsaved_changes(self, on: bool) -> None:
+        """Exposed to the UI: the open document has annotations not yet saved."""
+        self._unsaved_changes = bool(on)
+
     def close_document(self) -> None:
         """
         Safely stops any active threads, purges temporary cache files
         if requested, and resets the document state registers.
         """
+        self._unsaved_changes = False
         self.stop_translation()
         self._cleanup_workspace_files()
 

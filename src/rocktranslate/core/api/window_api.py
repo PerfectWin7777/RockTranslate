@@ -222,6 +222,20 @@ class WindowApiMixin:
         except Exception:
             pass
 
+    def window_force_close(self) -> None:
+        """
+        Exposed to the UI: closes the window once the user has answered
+        "Save changes?" (saved or discarded), without asking again.
+        """
+        self._force_close = True
+        self._unsaved_changes = False
+        if self._window:
+            try:
+                self._window.confirm_close = False
+            except Exception:
+                pass
+        self.window_close()
+
     def window_close(self) -> None:
         caption = self._caption
         if caption:

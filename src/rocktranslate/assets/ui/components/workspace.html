@@ -11,6 +11,8 @@
             <div class="rt-tab" :class="{ active: tab.path === $store.reader.activePath }" :title="tab.path + ' · Ctrl+Tab'"
                 @click="RT.switchTab(tab.path)" @auxclick.prevent="if ($event.button === 1) RT.closeTab(tab.path)">
                 <span class="rt-tab-name" x-text="tab.name"></span>
+                <span class="rt-tab-dirty" x-show="tab.path === $store.reader.activePath && $store.viewer.dirty"
+                    :title="$store.i18n.translate('rb_unsaved_tab')" aria-hidden="true">●</span>
                 <button type="button" class="rt-tab-close" :title="$store.i18n.translate('rd_tab_close') + ' (Ctrl+W)'"
                     @click.stop="RT.closeTab(tab.path)">✕</button>
             </div>
