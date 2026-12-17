@@ -196,6 +196,15 @@ pip install git+https://github.com/PerfectWin7777/RockTranslate.git
 
 ---
 
+### 🪨 6. English to German (Geological Journal — Rotated Data Table)
+*Demonstrating a table printed sideways on a portrait page: the page orientation is detected, every cell is translated in its own rotated frame, and two-line cells stay whole.*
+
+![English to German Rotated Geology Table Comparison](docs/assets/readme_comparison_en_to_ge_geology_rotated_table.png)
+
+*Headers, site names, lithologies and landslide types are translated into German while the page keeps its sideways layout; coordinates and values stay exactly in their columns. Page 11 of Zangmene FL, Owona S, Nsangou Ngapna M, Balla Ateba MC and Kagou Dongmo A, "Geotechnical and Geological Characterization of Landslides in the Bafoussam–Dschang Region, Western Cameroon", Geological Journal, [doi:10.1002/gj.70559](https://doi.org/10.1002/gj.70559), © 2026 John Wiley & Sons Ltd. Shown translated into German by RockTranslate.*
+
+---
+
 ## 5. The Four Ways to Use RockTranslate
 
 RockTranslate provides four entry points to support any workflow: the desktop GUI, the CLI, the Python API, and structured extraction (§5.D):

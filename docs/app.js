@@ -63,7 +63,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const showcaseAvif = document.getElementById('showcase-src-avif');
     const showcaseTitle = document.getElementById('showcase-meta-title');
     const showcaseDesc = document.getElementById('showcase-meta-desc');
-    const showcaseCredit = document.getElementById('showcase-credit');
+    const showcaseCredits = document.querySelectorAll('.showcase-credit[data-credit]');
     const badgeLang = document.getElementById('badge-lang');
     const badgeFormat = document.getElementById('badge-format');
     const badgeExpansion = document.getElementById('badge-expansion');
@@ -110,6 +110,15 @@ document.addEventListener('DOMContentLoaded', () => {
             lang: "English → French",
             format: "Cambridge Two-Column",
             expansion: "Matrix & Table Kept",
+            credit: true
+        },
+        geotab: {
+            title: "English to German — Geological Journal: Rotated Data Table",
+            desc: "A table printed sideways on a portrait page, translated cell by cell in its rotated frame, with two-line cells kept whole and every value in its column.",
+            h: 1085,
+            lang: "English → German",
+            format: "Rotated Wiley Table",
+            expansion: "Rotation & Columns Kept",
             credit: true
         }
     };
@@ -165,7 +174,7 @@ document.addEventListener('DOMContentLoaded', () => {
                 btn.classList.add('active');
                 showcaseTitle.textContent = data.title;
                 showcaseDesc.textContent = data.desc;
-                if (showcaseCredit) showcaseCredit.hidden = !data.credit;
+                showcaseCredits.forEach(c => { c.hidden = !(data.credit && c.dataset.credit === targetKey); });
                 badgeLang.textContent = data.lang;
                 badgeFormat.textContent = data.format;
                 badgeExpansion.textContent = data.expansion;
