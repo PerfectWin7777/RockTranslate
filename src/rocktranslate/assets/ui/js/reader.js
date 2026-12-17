@@ -1001,22 +1001,71 @@
 
     // ── Snapshot (area or page) ──────────────────────────────────────────────
     let snapOverlay = null;
+
+    // Page under a point of the window: { index, rect } (rect in window coordinates)
+    function pageAt(side, x, y) {
+        const frame = side === 'original' ? RT.pdfFrame() : RT.htmlFrame();
+        if (!frame || !frame.contentDocument) return null;
+        const fr = frame.getBoundingClientRect();
+        const pages = Array.from(frame.contentDocument.querySelectorAll(side === 'original' ? '.page' : '.pf'));
+        for (let i = 0; i < pages.length; i++) {
+            const r = pages[i].getBoundingClientRect();
+            if (!r.width || !r.height) continue;
+            const rect = { left: fr.left + r.left, top: fr.top + r.top, right: fr.left + r.right, bottom: fr.top + r.bottom };
+            if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+                const n = side === 'original' ? parseInt(pages[i].dataset.pageNumber, 10) : i + 1;
+                return { number: n || i + 1, rect };
+            }
+        }
+        return null;
+    }
+
+    // Drag: capture the area. Click: capture the whole page under the cursor
+    // (outlined while the mouse moves).
     function startSnapshot(side) {
         side = side || 'original';
         const pane = document.getElementById(side === 'original' ? 'left-pane' : 'right-pane');
         if (!pane || pane.offsetParent === null) { if (side === 'original') return startSnapshot('translation'); return; }
         if (snapOverlay) snapOverlay.remove();
         snapOverlay = document.createElement('div'); snapOverlay.className = 'rt-snap-overlay';
-        snapOverlay.innerHTML = `<div class="rt-snap-hint">${RT.esc(RT.t('rd_snapshot_hint'))}</div><div class="rt-snap-rect"></div>`;
+        snapOverlay.innerHTML = `<div class="rt-snap-hint">${RT.esc(RT.t('rd_snapshot_hint'))}</div><div class="rt-snap-page"></div><div class="rt-snap-rect"></div>`;
         pane.appendChild(snapOverlay);
         const rectEl = snapOverlay.querySelector('.rt-snap-rect');
-        let start = null;
+        const pageEl = snapOverlay.querySelector('.rt-snap-page');
+        let start = null, dragging = false, frameReq = 0;
         const cancel = () => { snapOverlay && snapOverlay.remove(); snapOverlay = null; document.removeEventListener('keydown', onKey, true); };
         const onKey = (e) => { if (e.key === 'Escape') cancel(); };
         document.addEventListener('keydown', onKey, true);
-        snapOverlay.addEventListener('mousedown', (e) => { start = { x: e.clientX, y: e.clientY }; });
+        const showPage = (x, y) => {
+            const hit = dragging ? null : pageAt(side, x, y);
+            if (!hit) { pageEl.style.display = 'none'; return; }
+            const pr = snapOverlay.getBoundingClientRect();
+            const L = Math.max(hit.rect.left, pr.left), T = Math.max(hit.rect.top, pr.top);
+            const R = Math.min(hit.rect.right, pr.right), B = Math.min(hit.rect.bottom, pr.bottom);
+            Object.assign(pageEl.style, { display: 'block', left: (L - pr.left) + 'px', top: (T - pr.top) + 'px',
+                width: Math.max(0, R - L) + 'px', height: Math.max(0, B - T) + 'px' });
+            pageEl.dataset.label = RT.t('rd_snapshot_page', { n: hit.number });
+        };
+        // The wheel still scrolls the document under the overlay, to reach another page
+        snapOverlay.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            try {
+                if (side === 'original') { const app = RT.app(); if (app && app.pdfViewer) app.pdfViewer.container.scrollTop += e.deltaY; }
+                else { const f = RT.htmlFrame(); if (f && f.contentWindow) f.contentWindow.scrollBy(0, e.deltaY); }
+            } catch (err) { }
+            const x = e.clientX, y = e.clientY;
+            cancelAnimationFrame(frameReq); frameReq = requestAnimationFrame(() => showPage(x, y));
+        }, { passive: false });
+        snapOverlay.addEventListener('mousedown', (e) => { if (e.button === 0) { start = { x: e.clientX, y: e.clientY }; dragging = false; } });
         snapOverlay.addEventListener('mousemove', (e) => {
-            if (!start) return;
+            if (start && !dragging && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) >= 8) {
+                dragging = true; pageEl.style.display = 'none';
+            }
+            if (!dragging) {
+                const x = e.clientX, y = e.clientY;
+                cancelAnimationFrame(frameReq); frameReq = requestAnimationFrame(() => showPage(x, y));
+                return;
+            }
             const pr = snapOverlay.getBoundingClientRect();
             const x = Math.min(start.x, e.clientX), y = Math.min(start.y, e.clientY);
             Object.assign(rectEl.style, { display: 'block', left: (x - pr.left) + 'px', top: (y - pr.top) + 'px',
@@ -1026,6 +1075,16 @@
             if (!start) return;
             const area = { left: Math.min(start.x, e.clientX), top: Math.min(start.y, e.clientY),
                            right: Math.max(start.x, e.clientX), bottom: Math.max(start.y, e.clientY) };
+            const wasDrag = dragging;
+            start = null; dragging = false;
+            if (!wasDrag) {
+                // A click: the whole page under the cursor
+                const hit = pageAt(side, e.clientX, e.clientY);
+                if (!hit) return;  // clicked between pages: stay in capture mode
+                cancel();
+                (side === 'original' ? copyOriginalPage(hit.number) : copyTranslatedPage(hit.number)).catch((err) => console.error(err));
+                return;
+            }
             cancel();
             if (area.right - area.left < 8 || area.bottom - area.top < 8) return;
             (side === 'original' ? captureOriginal(area) : captureTranslation(area)).catch((err) => console.error(err));

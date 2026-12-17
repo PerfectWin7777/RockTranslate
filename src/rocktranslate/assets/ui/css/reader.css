@@ -156,8 +156,12 @@
 .rt-snap-hint {
     position: absolute; top: 10px; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 16px;
     background: rgba(20, 20, 24, .85); color: #fff; font-size: 12px; pointer-events: none;
+    white-space: nowrap; max-width: calc(100% - 20px); overflow: hidden; text-overflow: ellipsis; z-index: 1;
 }
 .rt-snap-rect { position: absolute; display: none; border: 2px solid var(--rt-accent); background: rgba(10, 102, 232, .12); }
+/* Page that a click would capture whole */
+.rt-snap-page { position: absolute; display: none; box-sizing: border-box; border: 2px dashed var(--rt-accent); background: rgba(10, 102, 232, .05); pointer-events: none; }
+.rt-snap-page::after { content: attr(data-label); position: absolute; bottom: 8px; right: 8px; padding: 2px 8px; border-radius: 4px; background: var(--rt-accent); color: var(--rt-text-on-accent, #fff); font-size: 11px; font-weight: 600; }
 
 #rt-palette { position: fixed; inset: 0; z-index: 5000; display: none; justify-content: center; align-items: flex-start; padding-top: 12vh; background: rgba(0, 0, 0, .25); }
 .rt-pal-box { position: relative; width: min(600px, 92vw); padding: 8px; display: flex; flex-direction: column; gap: 6px; }
