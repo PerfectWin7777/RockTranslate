@@ -510,7 +510,7 @@ _MAPSTO_RE = re.compile(r"(?<![0-9])7\s?→")
 
 # Bump whenever instrument_html output changes: cached workspaces built by an
 # older pipeline are then re-instrumented from the cached raw HTML.
-PIPELINE_VERSION = 50
+PIPELINE_VERSION = 51
 
 
 def parse_font_sizes(soup: BeautifulSoup) -> Dict[str, float]:
@@ -790,6 +790,86 @@ def pair_split_cells(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List
                     if len(row["spans"]) == 1:
                         member[1]["data-cell-center"] = "1"
     return pairs
+
+
+_OPEN_BRACKET_END_RE = re.compile(r"[(\[]\s*$")
+
+
+def glue_symbol_tails(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[Tuple[Tuple[str, Any], List[Tuple[str, Any]], float]]:
+    """
+    A cell such as "Longitude (" + "°" + " ′ ″)" is cut by pdf2htmlEX at each
+    change of font or baseline: the unit symbols come as fragments of their
+    own, touching the end of the words. Translated alone, the words change
+    length ("Länge (") and leave a hole before symbols that stay in place.
+
+    The symbol-only fragments that touch the end of a line's LAST segment
+    (gap under 0.35 em, same visual line) are glued to it, when the words end
+    with an opening bracket or the symbols end with a closing one. Returns
+    ((lead gid, span), [(gid, span) glued], room in px): room is the width
+    the glued fragments covered, which the translated words may now use.
+    """
+    def plain(gid: str, span: Any) -> str:
+        text = texts.get(gid)
+        if text is None:
+            text = span.get_text()
+        return re.sub(r"</?[a-z_0-9]+>", "", text)
+
+    rows = []
+    for l in lines:
+        spans = [(g, sp) for g, sp in l["spans"] if plain(g, sp).strip()]
+        if not spans or not l.get("box") or not l.get("em"):
+            continue
+        left, right, top, bottom = l["box"][:4]
+        rows.append({"spans": spans, "x": left, "right": right, "top": top, "bottom": bottom,
+                     "em": l["em"], "first_gap": l.get("first_gap")})
+
+    def touching(a: Dict[str, Any], end: float, em: float) -> Optional[Dict[str, Any]]:
+        for b in rows:
+            if b is a:
+                continue
+            overlap = min(a["bottom"], b["bottom"]) - max(a["top"], b["top"])
+            if overlap < 0.5 * min(a["bottom"] - a["top"], b["bottom"] - b["top"]):
+                continue
+            if -0.3 * em <= b["x"] - end <= 0.35 * em:
+                return b
+        return None
+
+    glued_out = []
+    used = set()
+    for a in rows:
+        lead = a["spans"][-1]
+        lead_text = plain(*lead)
+        if lead[0] not in texts or lead[0] in used or not re.search(r"[^\W\d_]{2}", lead_text):
+            continue
+        em, end, row = a["em"], a["right"], a
+        tail, tail_text, glue_end = [], "", None
+        while True:
+            b = touching(row, end, em)
+            if b is None:
+                break
+            first = b["spans"][0]
+            first_text = plain(*first)
+            if re.search(r"\w", first_text) or first[0] in used:
+                break
+            if len(b["spans"]) > 1:
+                if not b.get("first_gap"):
+                    break
+                tail.append(first)
+                tail_text += first_text
+                glue_end = b["first_gap"][0]
+                break
+            tail.append(first)
+            tail_text += first_text
+            glue_end = end = b["right"]
+            row = b
+        if not tail or glue_end is None:
+            continue
+        if not (_OPEN_BRACKET_END_RE.search(lead_text) or re.search(r"[)\]]\s*$", tail_text)):
+            continue
+        used.add(lead[0])
+        used.update(g for g, _ in tail)
+        glued_out.append((lead, tail, max(0.0, glue_end - a["right"])))
+    return glued_out
 
 
 def group_lines_into_paragraphs(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[List[Dict[str, Any]]]:
@@ -1812,6 +1892,21 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 tid_to_page.pop(cont_gid, None)
                 lead_span["data-cell-next"] = cont_gid
                 cont_span["data-cell-joined"] = lead_gid
+            # Unit symbols cut off a cell's words ("Longitude (" + "°" + " ′ ″)"):
+            # one segment, the symbols hidden once the cell is translated.
+            for (lead_gid, lead_span), tail, room in glue_symbol_tails(frame_lines, original_texts_map):
+                if lead_gid not in original_texts_map:
+                    continue
+                text = original_texts_map[lead_gid].rstrip()
+                for t_gid, t_span in tail:
+                    piece = original_texts_map.pop(t_gid, None)
+                    if piece is None:
+                        piece = t_span.get_text()
+                    tid_to_page.pop(t_gid, None)
+                    text += piece
+                    t_span["data-glued"] = lead_gid
+                original_texts_map[lead_gid] = re.sub(r"\s+", " ", text).strip()
+                lead_span["data-glue-room"] = f"{room:.2f}"
 
     # ── 2. EMBED GLASS OVERLAYS ON ALL PAGES ──
     for p_idx, page in enumerate(pages_list):
@@ -1880,6 +1975,13 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
 
         div.t {
             white-space: nowrap !important;
+        }
+
+        /* Printed PDF: exact glyph advances. With hinting, every text run of
+           a line ("2," "4," "6," "8") was rounded on its own, and the cell
+           after them drifted from its column by up to 3 pt. */
+        @media print {
+            body { text-rendering: geometricPrecision; }
         }
 
         /* Scanned page: blank box over the scanned words of a translated line,
@@ -2792,7 +2894,8 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 if (!divT.hasAttribute('data-room')) {
                     var segs = divT.querySelectorAll('span[data-trans-id]');
                     var lone = segs.length === 1 || segs[segs.length - 1] === span;
-                    divT.setAttribute('data-room', lone ? rtFreeRoomRight(divT) : 0);
+                    divT.setAttribute('data-room', (lone ? rtFreeRoomRight(divT) : 0)
+                        + (parseFloat(span.getAttribute('data-glue-room')) || 0));
                 }
 
                 // Retrieve cached metric baselines
@@ -2818,7 +2921,8 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                     // The row's last cell may grow into the free room on its
                     // right ("Equal" -> "Importance"), up to the next text.
                     var lastCell = rowSegs[rowSegs.length - 1] === span;
-                    span.setAttribute('data-cell-room', lastCell ? rtFreeRoomRight(divT) : 0);
+                    span.setAttribute('data-cell-room', (lastCell ? rtFreeRoomRight(divT) : 0)
+                        + (parseFloat(span.getAttribute('data-glue-room')) || 0));
                 }
                 while (span.firstChild) span.removeChild(span.firstChild);
                 var colorRe = /<color_([0-9a-fA-F]{6})>([\s\S]*?)<\/color(?:_\w+)?>/g;
@@ -2838,6 +2942,13 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 }
 
                 span.classList.add('translated');
+                // Unit symbols glued to this cell (glue_symbol_tails) now come
+                // with its text: their original glyphs are hidden (opacity, as
+                // pdf2htmlEX font classes set visibility:visible on the glyphs).
+                document.querySelectorAll('[data-glued="' + transId + '"]').forEach(function (g) {
+                    g.style.setProperty('opacity', '0', 'important');
+                    g.classList.remove('shimmer-line');
+                });
 
                 // Clear skeletal loading animations once real DOM content is injected [1.2.6]
                 span.classList.remove('shimmer-line');
