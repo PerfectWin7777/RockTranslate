@@ -138,7 +138,8 @@
             { k: 'rb_g_export', items: [I.exportPdf, I.sbs] },
             { k: 'rb_g_cache', items: [
                 { id: 'retranslate', icon: 'refresh-cw', k: 'rb_retranslate', doc: 1, run: (c) => c.retranslatePage(), off: running },
-                { id: 'clear_cache', icon: 'eraser', k: 'rb_clear_cache', run: (c) => c.triggerAction('clear-cache') }] },
+                { id: 'clear_cache', icon: 'eraser', k: 'rb_clear_cache', run: (c) => c.triggerAction('clear-cache') },
+                { id: 'sys_settings', icon: 'monitor-cog', k: 'rb_system_cache', run: (c) => c.triggerAction('show-system-settings') }] },
         ] },
         { id: 'annotate', k: 'rb_tab_annotate', groups: [
             { k: 'rb_g_text', items: [
@@ -203,8 +204,7 @@
         ] },
         { id: 'tools', k: 'rb_tab_tools', groups: [
             { k: 'rb_g_search', items: [
-                { id: 'search', icon: 'search', k: 'rb_search', big: 1, doc: 1, run: search },
-                { id: 'palette', icon: 'command', k: 'rb_all_commands', run: () => RT.palette.open() }] },
+                { id: 'search', icon: 'search', k: 'rb_search', big: 1, doc: 1, run: search }] },
             { k: 'rb_g_capture', items: [I.snapshot, I.pageImg, I.tpageImg] },
             { k: 'rb_g_extract', items: [I.jsonMd, I.tables, I.figures, I.chunks] },
             { k: 'rb_g_pages', items: [
@@ -219,10 +219,11 @@
                 { id: 'app_lang', icon: 'languages', k: 'rb_app_lang', menu: (c) => c.appLangMenu() },
                 { id: 'classic', icon: 'app-window', k: 'rb_classic_titlebar', run: (c) => c.toggleClassicTitlebar(),
                   on: (c) => c.win.classic, hide: (c) => c.win.platform !== 'windows' },
-                I.shortcuts] },
+                { id: 'reset_all', icon: 'rotate-ccw', k: 'rb_reset_all', run: (c) => c.triggerAction('reset-settings') }] },
         ] },
         { id: 'help', k: 'rb_tab_help', groups: [
             { k: 'rb_g_learn', items: [I.shortcuts,
+                { id: 'palette', icon: 'command', k: 'rb_all_commands', run: () => RT.palette.open() },
                 { id: 'docs', icon: 'book', k: 'rb_documentation', run: () => api().open_external_link('https://perfectwin7777.github.io/RockTranslate/') },
                 { id: 'tour', icon: 'graduation-cap', k: 'rb_tour', run: (c) => c.startTour() }] },
             { k: 'rb_g_community', items: [

@@ -61,7 +61,7 @@
                         <!-- Key input + Delete button on the same row -->
                         <div style="display: flex; gap: 8px; align-items: center;">
                             <input type="password" x-model="isolatedConfigs[currentProvider].api_key"
-                                placeholder="Paste your API key here…"
+                                :placeholder="$store.i18n.translate('api_key_placeholder')"
                                 style="flex: 1; height: 36px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: var(--rt-radius-sm); font-size: 12px; outline: none; background: var(--rt-surface); color: var(--text-primary);">
                             <button type="button" class="btn-browse"
                                 style="height: 36px; padding: 0 14px; font-size: 12px; font-weight: 500; border: 1px solid transparent; border-radius: var(--rt-radius-sm); background: var(--rt-danger-soft); color: var(--accent-red); cursor: pointer; white-space: nowrap; display: flex; align-items: center; gap: 6px;"
@@ -75,7 +75,7 @@
                                     <path d="M14 11v6"></path>
                                     <path d="M9 6V4h6v2"></path>
                                 </svg>
-                                Delete
+                                <span x-text="$store.i18n.translate('api_key_delete_btn')"></span>
                             </button>
                         </div>
 
@@ -86,8 +86,8 @@
                                 stroke-linejoin="round" style="color: var(--accent-green);" aria-hidden="true">
                                 <polyline points="20 6 9 17 4 12"></polyline>
                             </svg>
-                            <span style="font-size: 11px; font-weight: 600; color: var(--accent-green);">
-                                API key deleted successfully.
+                            <span style="font-size: 11px; font-weight: 600; color: var(--accent-green);"
+                                x-text="$store.i18n.translate('api_key_deleted_msg')">
                             </span>
                         </div>
                     </div>

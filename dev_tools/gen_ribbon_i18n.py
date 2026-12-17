@@ -167,6 +167,8 @@ T = {
 "rb_extract_pages": ("Extract pages","Extraire des pages","Extraer páginas","Seiten extrahieren"),
 "rb_merge": ("Merge PDFs","Fusionner des PDF","Combinar PDF","PDFs zusammenführen"),
 "rb_preferences": ("Preferences","Préférences","Preferencias","Einstellungen"),
+"rb_system_cache": ("System & cache","Système et cache","Sistema y caché","System & Cache"),
+"rb_reset_all": ("Reset all","Tout réinitialiser","Restablecer todo","Alles zurücksetzen"),
 "rb_app_lang": ("Interface language","Langue de l'interface","Idioma de la interfaz","Oberflächensprache"),
 "rb_classic_titlebar": ("System title bar","Barre de titre système","Barra de título del sistema","System-Titelleiste"),
 "rb_classic_restart": ("Restart RockTranslate to apply the new title bar.","Redémarrez RockTranslate pour appliquer la nouvelle barre de titre.","Reinicie RockTranslate para aplicar la nueva barra de título.","Starten Sie RockTranslate neu, um die neue Titelleiste zu übernehmen."),

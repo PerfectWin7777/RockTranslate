@@ -314,6 +314,9 @@ document.addEventListener('alpine:init', () => {
                 calc_status: "Calculating...",
 
                 delete_key_confirm_msg: "Are you sure you want to delete this API key?",
+                api_key_placeholder: "Paste your API key here…",
+                api_key_delete_btn: "Delete",
+                api_key_deleted_msg: "API key deleted successfully.",
                 quit_confirm_msg: "Are you sure you want to quit RockTranslate?",
                 close_doc_confirm_msg: "Are you sure you want to close the active document?",
                 invalid_range_msg: "Please enter a valid page range.",
@@ -662,6 +665,9 @@ document.addEventListener('alpine:init', () => {
 
 
                 delete_key_confirm_msg: "Êtes-vous sûr de vouloir supprimer cette clé API ?",
+                api_key_placeholder: "Collez votre clé API ici…",
+                api_key_delete_btn: "Supprimer",
+                api_key_deleted_msg: "Clé API supprimée.",
                 quit_confirm_msg: "Êtes-vous sûr de vouloir quitter RockTranslate ?",
                 close_doc_confirm_msg: "Êtes-vous sûr de vouloir fermer le document actif ?",
                 invalid_range_msg: "Veuillez saisir une plage de pages valide.",
@@ -1003,6 +1009,9 @@ document.addEventListener('alpine:init', () => {
                 calc_status: "Calculando...",
 
                 delete_key_confirm_msg: "¿Está seguro de que desea eliminar esta clave API?",
+                api_key_placeholder: "Pegue su clave API aquí…",
+                api_key_delete_btn: "Eliminar",
+                api_key_deleted_msg: "Clave API eliminada.",
                 quit_confirm_msg: "¿Está seguro de que desea salir de RockTranslate?",
                 close_doc_confirm_msg: "¿Está seguro de que desea cerrar el documento activo?",
                 invalid_range_msg: "Por favor, introduzca un rango de páginas válido.",
@@ -1348,6 +1357,9 @@ document.addEventListener('alpine:init', () => {
                 calc_status: "Berechnung...",
 
                 delete_key_confirm_msg: "Sind Sie sicher, dass Sie diesen API-Schlüssel löschen möchten?",
+                api_key_placeholder: "API-Schlüssel hier einfügen…",
+                api_key_delete_btn: "Löschen",
+                api_key_deleted_msg: "API-Schlüssel gelöscht.",
                 quit_confirm_msg: "Möchten Sie RockTranslate wirklich beenden?",
                 close_doc_confirm_msg: "Möchten Sie das aktive Dokument wirklich schließen?",
                 invalid_range_msg: "Bitte geben Sie einen gültigen Seitenbereich ein.",
