@@ -6,6 +6,11 @@ name: Build & Release
 on:
   push:
     branches: [second, main]
+    # A push that only changes the README or the site (docs/) builds nothing:
+    # no new installer and no new signing request.
+    paths-ignore:
+      - README.md
+      - docs/**
   workflow_dispatch:
 
 concurrency:

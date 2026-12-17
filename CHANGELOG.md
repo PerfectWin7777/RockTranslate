@@ -1,5 +1,34 @@
 # Changelog
 
+## 2.10 — 2026-12
+
+### New
+- **Office-style interface.** The menus now sit in the title bar, next to minimise and close, above a ribbon of tabs
+  (File, Home, Annotate, Tools…). Every former "coming soon" button is now a real command, and each button's tooltip
+  shows its keyboard shortcut. The opening screen is the File tab: recent documents as cards, the engine and the
+  shortcuts on the side.
+- **A full PDF reader.** Print, page thumbnails, annotations (highlights, notes and shapes: rectangles, circles,
+  lines) saved into the PDF, document tabs with Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+W, and a "Save changes?" question
+  before leaving a document with unsaved annotations.
+- **Scanned pages (OCR).** Scanned pages get an invisible text layer and are translated over the scan, read either by
+  your AI key or offline by a model you download once, by size: Light, Balanced or Precise.
+- **Area capture.** Drag over a region to capture it, or click a page to capture it whole.
+
+### Improvements
+- **Faster conversion.** PDFs are converted in up to 4 page ranges in parallel, then merged, and the step that
+  prepares the converted pages for translation is about 3 times faster.
+- **Tables.** Cells are translated whole, columns stay in place, short cell text stays ragged, unit symbols stay
+  glued to their cell, and sideways tables translate every word and keep two-line cells whole.
+- **Chinese and Japanese** translations wrap across the paragraph's lines. Formulas and titles render correctly.
+- New README and site demos: a geology paper (English to French) and a rotated German table.
+
+### Security
+- **pdf.js 6.5.438** replaces 3.11.174, which was exposed to CVE-2024-4367 (code run from a crafted PDF).
+
+### Fixes
+- The title bar shows the RockTranslate logo.
+- "System & cache" and "Reset all" are back in the Tools tab.
+
 ## 2.0.8.1 — 2026-11
 
 ### Improvements
