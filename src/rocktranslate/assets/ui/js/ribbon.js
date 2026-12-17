@@ -27,6 +27,19 @@
     const api = () => (window.pywebview && window.pywebview.api) || null;
     const struct = (kind) => () => api() && api().export_structure(kind);
     const panel = (tab) => () => store('reader').togglePanel(tab);
+    // Keyboard shortcuts shown in each button's tooltip (the old menus showed them).
+    // They are handled in index.html (global keys) and js/reader.js (reader keys).
+    const KB = {
+        open: 'Ctrl+O', paste: 'Ctrl+V', export_browser: 'Ctrl+S', props: 'Ctrl+D', close: 'Ctrl+W',
+        tr_all: 'Ctrl+Enter', tr_range: 'Ctrl+Shift+Enter',
+        zoom_in: 'Ctrl+=', zoom_out: 'Ctrl+-', actual: 'Ctrl+0',
+        v_pdf: 'Ctrl+1', v_trans: 'Ctrl+2', v_both: 'Ctrl+3',
+        side: 'Ctrl+B', progress: 'Ctrl+Q', fullscreen: 'F11', night: 'Ctrl+Shift+N',
+        palette: 'Ctrl+K', search: 'Ctrl+F', ask: 'Ctrl+J', snapshot: 'Ctrl+Shift+S', prefs: 'Ctrl+,',
+        translate_sel: 'Ctrl+T', explain: 'Ctrl+E', discuss: 'Ctrl+L', highlight: 'Ctrl+H',
+        // Off: the original still shows while Ctrl is held
+        hover: (c) => (c.hoverOriginal ? '' : c.t('ctrl_hover')),
+    };
     const ask = (q) => {
         const r = store('reader');
         r.panelOpen = false; r.togglePanel('ask');
@@ -75,7 +88,7 @@
         continuous: { id: 'continuous', icon: 'repeat', k: 'rb_continuous', doc: 1, run: () => RT.setContinuous(!store('reader').continuous), on: () => store('reader').continuous },
         askDoc: { id: 'ask', icon: 'message-circle-question', k: 'rb_ask', doc: 1, run: () => ask() },
         summary: { id: 'summary', icon: 'scroll-text', k: 'rb_summarize', doc: 1, run: (c) => ask(c.t('rb_summary_question')) },
-        hover: { id: 'hover', icon: 'mouse-pointer-2', k: 'rb_hover_original', run: (c) => c.toggleHoverOriginal(), on: (c) => c.hoverOriginal },
+        hover: { id: 'hover', icon: 'mouse-pointer-2', k: 'rb_hover_original', tip: 'prefs_hover_original_hint', run: (c) => c.toggleHoverOriginal(), on: (c) => c.hoverOriginal },
         glossary: { id: 'glossary', icon: 'book-a', k: 'rb_glossary', doc: 1, run: panel('glossary'), on: () => store('reader').panelOpen && store('reader').panelTab === 'glossary' },
         shortcuts: { id: 'shortcuts', icon: 'keyboard', k: 'rb_shortcuts', run: cmd('shortcuts') },
         rotL: { id: 'rot_l', icon: 'rotate-ccw', k: 'rb_rotate_left', doc: 1, run: () => RT.rotate(-90) },
@@ -321,7 +334,9 @@
             // ── items ──
             itemLabel(it) { return it.label ? it.label(this) : this.t(it.k); },
             itemTitle(it) {
-                const base = this.itemLabel(it);
+                const kb = KB[it.id], key = typeof kb === 'function' ? kb(this) : kb;
+                let base = this.itemLabel(it) + (key ? ' (' + key + ')' : '');
+                if (it.tip) base += ' · ' + this.t(it.tip);
                 if (it.doc && !this.docOpen()) return base + ' · ' + this.t('rb_open_first');
                 return base;
             },
