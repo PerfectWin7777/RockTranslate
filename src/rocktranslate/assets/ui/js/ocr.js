@@ -338,7 +338,7 @@
         }
         return '<div class="rt-ocr-row' + (engineChoice === size ? ' rt-ocr-chosen' : '') + '">' +
             '<div class="rt-ocr-name"><b>' + esc(t('rd_ocr_model_' + size)) + '</b>' +
-            '<span>' + esc(t('rd_ocr_model_detail_' + size)) + ' · ' + esc(megabytes(info.bytes)) + '</span></div>' +
+            '<span>' + esc(t('rd_ocr_model_detail_' + size)) + ' · <i class="rt-ocr-size">' + esc(megabytes(info.bytes)) + '</i></span></div>' +
             '<div class="rt-ocr-actions">' + actions + '</div></div>';
     }
     function renderPanel() {
