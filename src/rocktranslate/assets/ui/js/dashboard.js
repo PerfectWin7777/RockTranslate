@@ -68,7 +68,6 @@ function dashboardController() {
         langLabel() { return window.RT_LANG_LABEL ? RT_LANG_LABEL(this.targetLang) : this.targetLang; },
         openApiConfig() { window.dispatchEvent(new CustomEvent('trigger-show-api-config')); },
         openSettings() { window.dispatchEvent(new CustomEvent('open-preferences', { detail: {} })); },
-        openHelp() { window.dispatchEvent(new CustomEvent('rt-select-tab', { detail: { id: 'help' } })); },
 
         // ── default PDF reader (Windows only) ──
         showDefaultCard() { return this.platform === 'windows' && !this.isDefaultReader && !this.defaultLater; },

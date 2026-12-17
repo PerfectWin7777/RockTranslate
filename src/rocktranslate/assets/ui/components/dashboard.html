@@ -2,7 +2,8 @@
   RockTranslate — Home screen (2.09): the File tab when no document is open
   Path: src/rocktranslate/assets/ui/components/dashboard.html
 
-  Left: File navigation (Home, Open, Recent, Settings, Help).
+  Left: File navigation (Home, Open, Recent, Settings).
+  Help is the ribbon's Help tab, already in the title bar.
   Centre: open a link / arXiv id / path, drop zone, three ways to start, recent files.
   Right: default PDF reader (Windows), translation engine, useful shortcuts.
   A PDF dropped anywhere in the window is opened by the Python side (web_gui.py).
@@ -26,13 +27,11 @@
         <button type="button" class="rt-home-nav-item" @click="openSettings()">
             <span data-icon="settings"></span><span x-text="t('home_nav_settings')"></span>
         </button>
-        <button type="button" class="rt-home-nav-item" @click="openHelp()">
-            <span data-icon="circle-help"></span><span x-text="t('home_nav_help')"></span>
-        </button>
     </nav>
 
     <!-- Home -->
     <div class="rt-home-body" x-show="view === 'home'">
+      <div class="rt-home-layout">
         <div class="rt-home-main">
             <section class="rt-home-open">
                 <h1 class="rt-home-h1" x-text="t('home_title')"></h1>
@@ -76,11 +75,11 @@
             <section class="rt-home-recent">
                 <div class="rt-home-head">
                     <h2 x-text="t('home_nav_recent')"></h2>
-                    <button type="button" class="rt-home-link" x-show="recentFiles.length > 0" @click="view = 'recent'" x-text="t('home_show_all')"></button>
+                    <button type="button" class="rt-home-link" x-show="recentFiles.length > 3" @click="view = 'recent'" x-text="t('home_show_all')"></button>
                 </div>
                 <div class="rt-home-empty" x-show="recentFiles.length === 0" x-text="t('no_recent_docs')"></div>
                 <div class="rt-home-grid">
-                    <template x-for="file in recentFiles.slice(0, 4)" :key="file.path">
+                    <template x-for="file in recentFiles.slice(0, 3)" :key="file.path">
                         <button type="button" class="rt-home-doc" @click="loadRecentFile(file.path)" :title="file.path">
                             <span class="rt-home-thumb" aria-hidden="true">
                                 <span class="rt-home-page"><i class="w70"></i><i></i><i></i><i class="w80"></i><i class="fig"></i><i></i></span>
@@ -100,7 +99,7 @@
             <div class="rt-home-panel accent" x-show="showDefaultCard()" x-cloak>
                 <h2 x-text="t('home_default_title')"></h2>
                 <p x-text="t('home_default_text')"></p>
-                <div class="rt-home-row">
+                <div class="rt-home-row rt-home-end">
                     <button type="button" class="rt-home-btn primary small" @click="makeDefault()" x-text="t('home_default_set')"></button>
                     <button type="button" class="rt-home-btn small" @click="dismissDefault()" x-text="t('home_later')"></button>
                 </div>
@@ -114,7 +113,7 @@
                     <span :class="apiState.active ? 'ok' : 'bad'" x-text="keyText()"></span>
                 </div>
                 <div class="rt-home-kv"><span x-text="t('home_engine_lang')"></span><span x-text="langLabel()"></span></div>
-                <button type="button" class="rt-home-link" @click="openApiConfig()" x-text="t('home_engine_change')"></button>
+                <button type="button" class="rt-home-link rt-home-end" @click="openApiConfig()" x-text="t('home_engine_change')"></button>
             </div>
 
             <div class="rt-home-panel">
@@ -126,10 +125,12 @@
                 <div class="rt-home-kv"><span x-text="t('home_sc_ribbon')"></span><kbd>Ctrl F1</kbd></div>
             </div>
         </aside>
+      </div>
     </div>
 
     <!-- All recent files -->
     <div class="rt-home-body" x-show="view === 'recent'" x-cloak>
+      <div class="rt-home-layout single">
         <div class="rt-home-main">
             <div class="rt-home-head">
                 <h1 class="rt-home-h1" x-text="t('home_nav_recent')"></h1>
@@ -149,5 +150,6 @@
                 </template>
             </div>
         </div>
+      </div>
     </div>
 </div>
