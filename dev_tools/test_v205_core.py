@@ -1166,3 +1166,45 @@ def test_embedded_bold_font_gets_bold_fallback_letters():
     assert "font-weight:bold;" in out
     # the stylesheet is still read by the parsers that run after it
     assert parse_spacer_widths(soup).get("0") == 1.5
+
+
+def _cell_line(spans, box, gap=None, first_gap=None, em=10.0):
+    return {"spans": [(g, {}) for g in spans], "box": box, "gap": gap,
+            "first_gap": first_gap, "em": em, "fs": "fs0"}
+
+
+def test_two_line_cells_on_a_row_line_become_one_segment():
+    from rocktranslate.core.html_transformer import pair_split_cells
+    texts = {"g-1": "E3", "g-2": "Granite", "g-3": "Translational", "g-4": "landslides",
+             "g-5": "150 cm", "g-6": "Type of", "g-7": "profile", "g-8": "Type of landslide",
+             "g-9": "Sampling", "g-10": "12.5", "g-11": "3.2"}
+    lines = [
+        # header: "Type of" alone, "profile" opens a row line of two cells
+        _cell_line(["g-6"], (100, 140, 0, 10)),
+        _cell_line(["g-9"], (300, 345, 0, 10)),
+        _cell_line(["g-7", "g-8"], (101, 260, 15, 25), gap=(140, 160, 15, 25), first_gap=(140, 160, 15, 25)),
+        # body: the last cell of a row line goes on alone below it (centered)
+        _cell_line(["g-1", "g-2", "g-3"], (0, 230, 40, 50), gap=(150, 160, 40, 50), first_gap=(20, 40, 40, 50)),
+        _cell_line(["g-4"], (168, 222, 55, 65)),
+        _cell_line(["g-5"], (300, 330, 40, 50)),
+        # numbers are never joined
+        _cell_line(["g-1", "g-10"], (0, 230, 80, 90), gap=(150, 160, 80, 90), first_gap=(150, 160, 80, 90)),
+        _cell_line(["g-11"], (160, 180, 95, 105)),
+    ]
+    pairs = pair_split_cells(lines, texts)
+    assert [(a[0], b[0]) for a, b in pairs] == [("g-6", "g-7"), ("g-3", "g-4")]
+    # the centered half alone on its line is marked to be centered again
+    assert pairs[1][1][1].get("data-cell-center") == "1"
+
+
+def test_sideways_lines_get_their_free_room():
+    from bs4 import BeautifulSoup
+    from rocktranslate.core.html_transformer import set_sideways_room
+    soup = BeautifulSoup('<div class="t">Landslide and</div><div class="t">140 cm</div>'
+                         '<div class="t">mudflow</div>', "lxml")
+    a, b, c = soup.find_all("div")
+    set_sideways_room([{"div": a, "box": (0, 100, 0, 10), "em": 10.0},
+                       {"div": b, "box": (130, 170, 0, 10), "em": 10.0},
+                       {"div": c, "box": (20, 70, 15, 25), "em": 10.0}])
+    assert float(a["data-frame-room"]) == 25.0        # up to the next column, minus half an em
+    assert float(c["data-frame-room"]) == 100.0       # nothing after it: up to the block's edge

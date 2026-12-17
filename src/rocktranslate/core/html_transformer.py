@@ -510,7 +510,7 @@ _MAPSTO_RE = re.compile(r"(?<![0-9])7\s?→")
 
 # Bump whenever instrument_html output changes: cached workspaces built by an
 # older pipeline are then re-instrumented from the cached raw HTML.
-PIPELINE_VERSION = 48
+PIPELINE_VERSION = 50
 
 
 def parse_font_sizes(soup: BeautifulSoup) -> Dict[str, float]:
@@ -665,6 +665,131 @@ _REF_START_RE = re.compile(r"^\s*\[\d+\]\s")
 # both lines are plain words (no address, link or formula sign).
 _CELL_GOES_ON_RE = re.compile(r"[a-zà-ÿ0-9(]")
 _CELL_TEXT_RE = re.compile(r"[\w ,.;'’()\-–%]+")
+
+
+def set_sideways_room(lines: List[Dict[str, Any]]) -> None:
+    """
+    Free room after each sideways line, along its own text direction, up to
+    the next text of its visual line (or the right edge of the sideways
+    block), stored as data-frame-room in page px. The page script cannot
+    measure it on rotated boxes, and without it every translated sideways
+    cell had to fit in the width of its original words.
+    """
+    boxed = [l for l in lines if l.get("box") and l.get("em") and l.get("div") is not None
+             and l["div"].get_text().strip()]
+    if not boxed:
+        return
+    edge = max(l["box"][1] for l in boxed)
+    for l in boxed:
+        left, right, top, bottom = l["box"][:4]
+        h = bottom - top
+        limit = edge
+        for o in boxed:
+            if o is l:
+                continue
+            o_left, _o_right, o_top, o_bottom = o["box"][:4]
+            if min(bottom, o_bottom) - max(top, o_top) <= 0.3 * min(h, o_bottom - o_top):
+                continue
+            if o_left >= right - 1:
+                limit = min(limit, o_left - 0.5 * l["em"])
+        l["div"]["data-frame-room"] = f"{max(0.0, limit - right):.2f}"
+
+
+def pair_split_cells(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[Tuple[Tuple[str, Any], Tuple[str, Any]]]:
+    """
+    Table cells written on two lines when one of the two lines also carries
+    other cells of its table row, which paragraph grouping cannot join (a line
+    of several cells is never a paragraph line):
+
+    - the cell is the LAST one of a row line, and its next line stands alone
+      right below it ("E3 ... A/B/C  Translational" + "landslides");
+    - the cell stands alone and its next line is the FIRST cell of a row line
+      ("Type of" + "profile  Type of landslide").
+
+    Lines are measured boxes (left, right, top, bottom) in the text's own
+    frame; `gap` is the box of the line's last wide gap, where its last cell
+    starts. Both halves must be words (no number pair, formula or link), the
+    second one going on in lowercase. Returns ((lead gid, span), (next gid, span)).
+    """
+    rows = []
+    for l in lines:
+        spans = [(g, sp) for g, sp in l["spans"] if texts.get(g, "").strip()]
+        if not spans or not l.get("box") or not l.get("em"):
+            continue
+        left, right, top, bottom = l["box"][:4]
+        rows.append({"spans": spans, "x": left, "right": right, "top": top, "bottom": bottom,
+                     "em": l["em"], "fs": l.get("fs"), "gap": l.get("gap"),
+                     "first_gap": l.get("first_gap"), "line": l})
+
+    def plain(gid: str) -> str:
+        return re.sub(r"</?[a-z_0-9]+>", "", texts.get(gid, "")).strip()
+
+    def wordy(text: str) -> bool:
+        return (_CELL_TEXT_RE.fullmatch(text) is not None
+                and re.search(r"[^\W\d_]{2}", text) is not None)
+
+    def beside(row: Dict[str, Any]) -> bool:
+        """Another cell of the same table row stands next to it."""
+        h = row["bottom"] - row["top"]
+        for o in rows:
+            if o is row:
+                continue
+            overlap = min(o["bottom"], row["bottom"]) - max(o["top"], row["top"])
+            if overlap >= 0.5 * min(h, o["bottom"] - o["top"]) and (
+                    o["x"] >= row["right"] + 0.8 * row["em"] or o["right"] <= row["x"] - 0.8 * row["em"]):
+                return True
+        return False
+
+    def aligned(a: Tuple[float, float], b: Tuple[float, float], em: float) -> bool:
+        """Same left edge, same center or same right edge: left-aligned,
+        centered or right-aligned cells."""
+        return (abs(a[0] - b[0]) <= 0.6 * em or abs(a[1] - b[1]) <= 0.6 * em
+                or abs((a[0] + a[1]) - (b[0] + b[1])) <= 1.2 * em)
+
+    pairs = []
+    used = set()
+    for up in rows:
+        em = up["em"]
+        for low in rows:
+            if low is up or not (low["fs"] == up["fs"] and abs(low["em"] - em) < 0.05 * em):
+                continue
+            dy = low["bottom"] - up["bottom"]
+            if not 0.9 * em <= dy <= 1.9 * em:
+                continue
+            if len(up["spans"]) >= 2 and len(low["spans"]) == 1 and up.get("gap"):
+                # Last cell of a row line + a lone line right below it
+                lead, cont = up["spans"][-1], low["spans"][0]
+                cell = (up["gap"][1], up["right"])
+                if not (aligned(cell, (low["x"], low["right"]), em) and low["right"] <= up["right"] + 1.0 * em
+                        and low["right"] - low["x"] <= 22.0 * em):
+                    continue
+            elif len(up["spans"]) == 1 and len(low["spans"]) >= 2 and low.get("first_gap"):
+                # A lone cell line + the first cell of a row line below it
+                lead, cont = up["spans"][0], low["spans"][0]
+                cell = (low["x"], low["first_gap"][0])
+                if not (aligned((up["x"], up["right"]), cell, em) and up["right"] - up["x"] <= 22.0 * em
+                        and beside(up)):
+                    continue
+            else:
+                continue
+            lead_text, cont_text = plain(lead[0]), plain(cont[0])
+            if not (wordy(lead_text) and wordy(cont_text) and _CELL_GOES_ON_RE.match(cont_text)
+                    and not re.search(r"[.;:]$", lead_text)):
+                continue
+            if lead[0] in used or cont[0] in used:
+                continue
+            used.update((lead[0], cont[0]))
+            pairs.append((lead, cont))
+            # Centered cell (the halves share their middle, not their left
+            # edge): its half standing alone on a line is centered again.
+            halves = (cell, (low["x"], low["right"])) if len(low["spans"]) == 1 else ((up["x"], up["right"]), cell)
+            left_diff = abs(halves[0][0] - halves[1][0])
+            mid_diff = abs((halves[0][0] + halves[0][1]) - (halves[1][0] + halves[1][1])) / 2
+            if left_diff > 0.2 * em and mid_diff < left_diff:
+                for row, member in ((up, lead), (low, cont)):
+                    if len(row["spans"]) == 1:
+                        member[1]["data-cell-center"] = "1"
+    return pairs
 
 
 def group_lines_into_paragraphs(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[List[Dict[str, Any]]]:
@@ -1277,7 +1402,13 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
         def _sideways_word(d: Any) -> bool:
             return (bool(rotated_classes.keys() & set(d.get("class", [])))
                     and re.fullmatch(r"\S{1,30}", d.get_text().strip()) is not None)
-        figure_words = sum(1 for d in sorted_div_t if _sideways_word(d)) >= 15
+        # A table printed sideways also has single words ("mudflow", "Granite"),
+        # but among many lines of several words ("Landslide and", "140 cm"):
+        # only a page whose sideways lines are nearly all single words is a figure.
+        sideways_lines = sum(1 for d in sorted_div_t
+                             if rotated_classes.keys() & set(d.get("class", [])) and d.get_text().strip())
+        sideways_words = sum(1 for d in sorted_div_t if _sideways_word(d))
+        figure_words = sideways_words >= 15 and sideways_words >= 0.8 * sideways_lines
         page_lines: List[Dict[str, Any]] = []
         page_boxes = None
         if measured_boxes is not None and page_idx < len(measured_boxes) \
@@ -1608,7 +1739,10 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 "sy": abs(sy_orig or 1.0),
                 "em": em_px,
                 "box": page_boxes[line_idx] if page_boxes else None,
+                "gap": getattr(page_boxes[line_idx], "gap", None) if page_boxes else None,
+                "first_gap": getattr(page_boxes[line_idx], "first_gap", None) if page_boxes else None,
                 "rot": tuple(line_rot[2:]) if line_rot else None,
+                "div": div_t,
             })
 
         # ── PARAGRAPH RECONSTRUCTION (DeepL-style reflow) ──
@@ -1619,13 +1753,21 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
         for line in page_lines:
             orientations.setdefault(line.get("rot"), []).append(line)
         page_paragraphs: List[List[Dict[str, Any]]] = []
+        framed: List[List[Dict[str, Any]]] = []
         for rot, rot_lines in orientations.items():
             if rot is None:
                 page_paragraphs.extend(group_lines_into_paragraphs(rot_lines, original_texts_map))
+                if all(l.get("box") for l in rot_lines):
+                    framed.append(rot_lines)
             elif all(l.get("box") for l in rot_lines):
                 for l in rot_lines:
                     l["box"] = to_line_frame(l["box"], rot)
+                    for key in ("gap", "first_gap"):
+                        if l.get(key):
+                            l[key] = to_line_frame(l[key], rot)
+                set_sideways_room(rot_lines)
                 page_paragraphs.extend(group_lines_into_paragraphs(rot_lines, original_texts_map))
+                framed.append(rot_lines)
         for para in page_paragraphs:
             pid = f"p-{para_idx[0]}"
             para_idx[0] += 1
@@ -1656,6 +1798,20 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 texts.append(line_text)
             original_texts_map[pid] = compose_stacked_accents(merge_color_runs(join_paragraph_lines(texts)))
             tid_to_page[pid] = page_idx
+
+        # Table cells written on two lines where one of the lines also holds
+        # other cells of the row ("... A/B/C  Translational" + "landslides"):
+        # both halves become ONE segment, translated as a whole and split back
+        # over the two places by the page script (data-cell-next).
+        for frame_lines in framed:
+            for (lead_gid, lead_span), (cont_gid, cont_span) in pair_split_cells(frame_lines, original_texts_map):
+                if lead_gid not in original_texts_map or cont_gid not in original_texts_map:
+                    continue
+                original_texts_map[lead_gid] = join_paragraph_lines(
+                    [original_texts_map[lead_gid], original_texts_map.pop(cont_gid)])
+                tid_to_page.pop(cont_gid, None)
+                lead_span["data-cell-next"] = cont_gid
+                cont_span["data-cell-joined"] = lead_gid
 
     # ── 2. EMBED GLASS OVERLAYS ON ALL PAGES ──
     for p_idx, page in enumerate(pages_list):
@@ -2047,7 +2203,9 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
         // number...). Two-column pages get 0; a centered line gets room on both sides.
         function rtFreeRoomRight(divT) {
             var page = divT.closest('.pf');
-            if (!page || divT.hasAttribute('data-rot')) return 0;
+            // Sideways line: room measured in its own frame at instrumentation
+            if (divT.hasAttribute('data-rot')) return parseFloat(divT.getAttribute('data-frame-room')) || 0;
+            if (!page) return 0;
             var col = rtColumnBounds(page);
             if (!col) return 0;
             var g = rtCacheGeometry(divT);
@@ -2176,6 +2334,51 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
         // original markup in the same line: measured when the translation is
         // applied, the embedded font may not be loaded yet, and a cell measured
         // with a fallback font pushed the next columns out of place.
+        // Splits the translation of a two-line cell between its two halves:
+        // null when the text is the original one, else [first, second]; one
+        // word stays whole on the first line and the second one is blanked.
+        function rtSplitCell(lead, cont, text) {
+            var origOf = function (e) {
+                var h = e.getAttribute('data-orig-html');
+                return h !== null ? (new DOMParser().parseFromString(h, 'text/html').body.textContent || '') : e.textContent;
+            };
+            var norm = function (t) { return String(t).replace(/<[^>]+>/g, '').replace(/[\s\u00ad-]+/g, ''); };
+            if (norm(origOf(lead) + origOf(cont)) === norm(text)) return null;
+            var widthOf = function (e) {
+                if (!e.hasAttribute('data-split-w')) {
+                    var w = e.getAttribute('data-orig-html') !== null ? rtOrigCellWidth(e) : e.offsetWidth;
+                    e.setAttribute('data-split-w', w || 1);
+                }
+                return parseFloat(e.getAttribute('data-split-w')) || 1;
+            };
+            // Each half may also use the free room after it when it ends its line
+            var roomOf = function (e) {
+                var d = e.closest('div.t'), segs = d.querySelectorAll('span[data-trans-id]');
+                if (segs[segs.length - 1] !== e) return 0;
+                return rtFreeRoomRight(d) / (rtCacheGeometry(d).sx || 1);
+            };
+            // ... but the second half stays in the column of the first one:
+            // free room below a cell is no reason to leave its column.
+            var cap1 = widthOf(lead) + roomOf(lead);
+            var cap2 = Math.min(widthOf(cont) + roomOf(cont), Math.max(widthOf(cont), cap1));
+            var words = text.trim().split(/\s+/);
+            if (words.length < 2 || /</.test(text)) {
+                // One word: on the half that lies on the row's line of cells
+                // ("profile" under "Type of" in a header aligned at the bottom)
+                var many = function (e) { return e.closest('div.t').querySelectorAll('span[data-trans-id]').length > 1; };
+                return (many(cont) && !many(lead)) ? ['\u00a0', text.trim()] : [text.trim(), '\u00a0'];
+            }
+            var ctx = rtCtx();
+            ctx.font = rtFontFor(lead, null);
+            var best = null;
+            for (var k = 1; k < words.length; k++) {
+                var a = words.slice(0, k).join(' '), b = words.slice(k).join(' ');
+                var cost = Math.max(ctx.measureText(a).width / cap1, ctx.measureText(b).width / cap2);
+                if (!best || cost < best.cost) best = { cost: cost, parts: [a, b] };
+            }
+            return best.parts;
+        }
+
         function rtOrigCellWidth(span) {
             var orig = span.getAttribute('data-orig-html');
             if (orig === null) return parseFloat(span.getAttribute('data-cell-w')) || 0;
@@ -2235,6 +2438,14 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                     var r = limit / natural;
                     span.style.transformOrigin = '0 80%';
                     span.style.transform = 'scale(' + r + ',' + Math.max(r, 0.82) + ')';
+                }
+                // Half of a centered two-line cell: centered on the cell's
+                // original middle, like its other half (in em, for print too).
+                span.style.textAlign = '';
+                span.style.marginLeft = '';
+                if (span.hasAttribute('data-cell-center')) {
+                    if (natural <= cellW) span.style.textAlign = 'center';
+                    else if (fsPx > 0) span.style.marginLeft = (-(Math.min(natural, limit) - cellW) / 2 / fsPx) + 'em';
                 }
             }
             var rowPage = divT.closest('.pf');
@@ -2505,6 +2716,22 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                     if (keep) keep.classList.remove('shimmer-line');
                     return;
                 }
+                // A table cell written on two lines, one of them holding other
+                // cells too (see pair_split_cells): translated as a whole, the
+                // text is split back over both places at the word boundary that
+                // best fits their original widths.
+                var lead = document.querySelector('[data-trans-id="' + transId + '"][data-cell-next]');
+                var cont = lead && document.querySelector('[data-trans-id="' + lead.getAttribute('data-cell-next') + '"]');
+                if (lead && cont) {
+                    var split = rtSplitCell(lead, cont, String(translatedText));
+                    if (!split) {           // unchanged by the translator: both halves stay
+                        lead.classList.remove('shimmer-line');
+                        cont.classList.remove('shimmer-line');
+                        return;
+                    }
+                    window.applyTranslation(cont.getAttribute('data-trans-id'), split[1]);
+                    translatedText = split[0];
+                }
                 // Unchanged by the translator (author names, affiliations, codes):
                 // the original line stays untouched, so its superscripts and
                 // exact glyph positions are preserved.
@@ -2643,6 +2870,13 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                     var ratio = newSx / sx;
                     divT.style.transform = rtMatrix(divT, newSx, (sy * Math.max(ratio, 0.82)));
                     divT.setAttribute('data-fit', String(newSx / sx));
+                    // Half of a centered two-line table cell, alone on its
+                    // line: centered again on its original middle.
+                    if (span.hasAttribute('data-cell-center')) {
+                        var cfs = parseFloat(getComputedStyle(span).fontSize) || 0;
+                        var shift = (origSW - newSW * ratio) / (2 * ratio);
+                        span.style.marginLeft = cfs > 0 ? (shift / cfs) + 'em' : shift + 'px';
+                    }
                 }
                 rtRecenterIfCentered(divT, span);
                 var pageEl = divT.closest('.pf');

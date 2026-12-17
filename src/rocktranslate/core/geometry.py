@@ -24,6 +24,25 @@ from loguru import logger
 
 Box = Tuple[float, float, float, float]  # left, right, top, bottom
 
+
+class LineBox(tuple):
+    """
+    Box of a line (left, right, top, bottom). `gap` is the box of its last
+    wide gap, where its last table cell starts, `first_gap` the box of its
+    first one, where its first cell ends (None without such a gap).
+    """
+    gap: Optional[Box] = None
+    first_gap: Optional[Box] = None
+
+
+def _parse_box(item: str) -> "LineBox":
+    values = [float(v) for v in item.split(",")]
+    box = LineBox(values[:4])
+    if len(values) >= 8:
+        box.gap = tuple(values[4:8])
+        box.first_gap = tuple(values[8:12]) if len(values) >= 12 else box.gap
+    return box
+
 _PROBE = """
 <script>
 (function () {
@@ -36,8 +55,19 @@ _PROBE = """
       var boxes = [];
       pf.querySelectorAll('div.t').forEach(function (d) {
         var r = d.getBoundingClientRect();
-        boxes.push([((r.left - pr.left) / k).toFixed(2), ((r.right - pr.left) / k).toFixed(2),
-                    ((r.top - pr.top) / k).toFixed(2), ((r.bottom - pr.top) / k).toFixed(2)].join(','));
+        var box = [((r.left - pr.left) / k).toFixed(2), ((r.right - pr.left) / k).toFixed(2),
+                   ((r.top - pr.top) / k).toFixed(2), ((r.bottom - pr.top) / k).toFixed(2)];
+        // Last wide gap of the line (the start of its last table cell)
+        var fs = parseFloat(getComputedStyle(d).fontSize) || 0, sp = d.querySelectorAll('span._');
+        // and first one (the end of its first cell)
+        var wide = [];
+        for (var i = 0; i < sp.length; i++) if (fs > 0 && sp[i].offsetWidth >= 0.4 * fs) wide.push(sp[i]);
+        if (wide.length) [wide[wide.length - 1], wide[0]].forEach(function (s) {
+          var g = s.getBoundingClientRect();
+          box.push(((g.left - pr.left) / k).toFixed(2), ((g.right - pr.left) / k).toFixed(2),
+                   ((g.top - pr.top) / k).toFixed(2), ((g.bottom - pr.top) / k).toFixed(2));
+        });
+        boxes.push(box.join(','));
       });
       out.push(boxes.join(';'));
     });
@@ -214,8 +244,7 @@ def _measure_with(browser: str, raw_html_path: str, timeout: float) -> Optional[
         for page_blob in m.group(1).split("|"):
             boxes: List[Box] = []
             for item in filter(None, page_blob.split(";")):
-                l, r, t, b = (float(v) for v in item.split(","))
-                boxes.append((l, r, t, b))
+                boxes.append(_parse_box(item))
             pages.append(boxes)
         return pages
     except Exception as e:
@@ -240,8 +269,18 @@ _CDP_MEASURE = r"""
     const boxes = [];
     pf.querySelectorAll('div.t').forEach(d => {
       const r = d.getBoundingClientRect();
-      boxes.push([((r.left - pr.left) / k).toFixed(2), ((r.right - pr.left) / k).toFixed(2),
-                  ((r.top - pr.top) / k).toFixed(2), ((r.bottom - pr.top) / k).toFixed(2)].join(','));
+      const box = [((r.left - pr.left) / k).toFixed(2), ((r.right - pr.left) / k).toFixed(2),
+                   ((r.top - pr.top) / k).toFixed(2), ((r.bottom - pr.top) / k).toFixed(2)];
+      // Last wide gap of the line (the start of its last table cell)
+      const fs = parseFloat(getComputedStyle(d).fontSize) || 0, sp = d.querySelectorAll('span._');
+      // and first one (the end of its first cell)
+      const wide = Array.prototype.filter.call(sp, s => fs > 0 && s.offsetWidth >= 0.4 * fs);
+      if (wide.length) [wide[wide.length - 1], wide[0]].forEach(s => {
+        const g = s.getBoundingClientRect();
+        box.push(((g.left - pr.left) / k).toFixed(2), ((g.right - pr.left) / k).toFixed(2),
+                 ((g.top - pr.top) / k).toFixed(2), ((g.bottom - pr.top) / k).toFixed(2));
+      });
+      boxes.push(box.join(','));
     });
     out.push(boxes.join(';'));
   });
@@ -255,8 +294,7 @@ def _parse_blob(blob: str) -> List[List[Box]]:
     for page_blob in blob.split("|"):
         boxes: List[Box] = []
         for item in filter(None, page_blob.split(";")):
-            l, r, t, b = (float(v) for v in item.split(","))
-            boxes.append((l, r, t, b))
+            boxes.append(_parse_box(item))
         pages.append(boxes)
     return pages
 
