@@ -58,6 +58,8 @@
     const LANGS = [['Français', 'French'], ['English', 'English'], ['Español', 'Spanish'], ['Deutsch', 'German'],
         ['Português', 'Portuguese'], ['Italiano', 'Italian'], ['العربية', 'Arabic'], ['中文', 'Chinese (Simplified)'],
         ['日本語', 'Japanese'], ['Русский', 'Russian']];
+    // Name of a target language in its own script (home screen, Translate tab)
+    window.RT_LANG_LABEL = (code) => { const l = LANGS.find(([, c]) => c === code); return l ? l[0] : code; };
     const APP_LANGS = [['English', 'en'], ['Français', 'fr'], ['Español', 'es'], ['Deutsch', 'de']];
     const PEN_COLORS = [['#e5383b', 'rb_c_red'], ['#1d1d1f', 'rb_c_black'], ['#0a66e8', 'rb_c_blue'],
         ['#1e9e57', 'rb_c_green'], ['#ff9f0a', 'rb_c_orange'], ['#8e44ad', 'rb_c_purple']];
@@ -270,7 +272,8 @@
 
         return Object.assign(c, {
             tabs: RT_RIBBON,
-            tab: pref('tab', 'home'),
+            // No document at start: the File tab is the home screen (components/dashboard.html)
+            tab: 'file',
             collapsed: pref('collapsed', '0') === '1',
             peek: false,                 // collapsed ribbon shown over the page after a tab click
             openMenu: null,              // id of the open dropdown item
@@ -296,6 +299,15 @@
                 // Back from Windows' Default apps page: show the new state
                 window.addEventListener('focus', () => this.refreshDefaultReader());
                 window.addEventListener('trigger-close-all-menus', () => { this.openMenu = null; this.peek = false; });
+                window.addEventListener('rt-select-tab', (e) => { if (e.detail && e.detail.id) this.selectTab(e.detail.id); });
+                // A document opens: leave the home screen for the reader's tabs; the last one closes: back home
+                let wasOpen = this.docOpen();
+                Alpine.effect(() => {
+                    const open = !!(Alpine.store('reader') && Alpine.store('reader').activePath);
+                    if (open === wasOpen) return;
+                    wasOpen = open;
+                    setTimeout(() => this.onDocChange(open), 0);
+                });
                 window.addEventListener('keydown', (e) => {
                     if (e.key === 'Escape') { this.openMenu = null; this.peek = false; }
                     // Ctrl+P prints the original, Ctrl+F1 folds the ribbon (Office habit)
@@ -314,18 +326,36 @@
             selectTab(id) {
                 this.openMenu = null;
                 if (this.collapsed) { this.peek = !(this.peek && this.tab === id); }
-                this.tab = id; setPref('tab', id);
+                const wasHome = this.backstage();
+                this.tab = id;
+                if (this.docOpen()) setPref('tab', id);
+                if (this.backstage() !== wasHome) this.syncHeight();
+            },
+            // File tab with no document: the home screen stands in for the ribbon (Office backstage)
+            backstage() { return this.tab === 'file' && !this.docOpen(); },
+            onDocChange(open) {
+                this.openMenu = null; this.peek = false;
+                if (open) {
+                    const want = window.RT_TAB_AFTER_OPEN, saved = pref('tab', 'home');
+                    window.RT_TAB_AFTER_OPEN = null;
+                    if (want) this.tab = want;
+                    else if (this.tab === 'file') this.tab = saved === 'file' ? 'home' : saved;
+                } else {
+                    this.tab = 'file';
+                    window.dispatchEvent(new CustomEvent('rt-home-shown'));
+                }
+                this.syncHeight();
             },
             toggleCollapsed() {
                 this.collapsed = !this.collapsed; this.peek = false; this.openMenu = null;
                 setPref('collapsed', this.collapsed ? '1' : '0');
                 this.syncHeight();
             },
-            ribbonVisible() { return !this.collapsed || this.peek; },
+            ribbonVisible() { return (!this.collapsed || this.peek) && !this.backstage(); },
             currentGroups() { const t = this.tabs.find((x) => x.id === this.tab) || this.tabs[1]; return t.groups; },
             // The layout height under the bar (the peeked ribbon floats over the page)
             syncHeight() {
-                const h = 40 + (this.collapsed ? 0 : 92);
+                const h = 40 + (this.collapsed || this.backstage() ? 0 : 92);
                 document.documentElement.style.setProperty('--rt-menubar-h', h + 'px');
                 document.documentElement.classList.toggle('rt-custom-titlebar', !!this.win.custom);
                 setTimeout(() => { try { RT.pdfFrame().contentWindow.dispatchEvent(new Event('resize')); } catch (e) { } }, 220);
@@ -371,7 +401,7 @@
                 return list.concat([{ divider: true }, { label: this.t('item_clear_history'), run: () => this.clearHistory() }]);
             },
             langMenu() { return LANGS.map(([name, code]) => ({ label: name, on: this.targetLang === code, run: () => this.setTargetLanguage(code) })); },
-            langLabel() { const l = LANGS.find(([, code]) => code === this.targetLang); return l ? l[0] : this.targetLang; },
+            langLabel() { return window.RT_LANG_LABEL(this.targetLang); },
             appLangMenu() { return APP_LANGS.map(([name, code]) => ({ label: name, on: Alpine.store('i18n').locale === code, run: () => this.setAppLanguage(code) })); },
             shapeMenu() {
                 const v = Alpine.store('viewer'), S = RT.shapes;

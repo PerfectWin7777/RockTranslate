@@ -23,7 +23,7 @@
         <nav class="rt-tb-tabs" role="tablist">
             <template x-for="tb in tabs" :key="tb.id">
                 <button type="button" class="rt-tb-tab" role="tab" :aria-selected="tab === tb.id"
-                    :class="{ 'active': tab === tb.id && ribbonVisible(), 'current': tab === tb.id }"
+                    :class="{ 'active': tab === tb.id && (ribbonVisible() || backstage()), 'current': tab === tb.id }"
                     :data-tab="tb.id" @click="selectTab(tb.id)" @dblclick.stop="toggleCollapsed()" x-text="t(tb.k)"></button>
             </template>
         </nav>
@@ -43,7 +43,7 @@
             <span class="rt-tb-dot"></span><span x-text="apiState.model"></span>
         </button>
 
-        <button type="button" class="rt-tb-fold" @click="toggleCollapsed()"
+        <button type="button" class="rt-tb-fold" x-show="!backstage()" @click="toggleCollapsed()"
             :title="t(collapsed ? 'rb_expand' : 'rb_collapse') + ' (Ctrl+F1)'">
             <span :data-icon="collapsed ? 'chevron-down' : 'chevron-up'"></span>
         </button>

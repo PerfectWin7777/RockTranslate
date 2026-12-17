@@ -1,77 +1,153 @@
-<!-- 
-  RockTranslate — Welcome Dashboard Component
+<!--
+  RockTranslate — Home screen (2.09): the File tab when no document is open
   Path: src/rocktranslate/assets/ui/components/dashboard.html
-  
-  Renders the interactive file loading center.
-  Exposes a dashed drop-area on the left and historical files scroll view on the right.
+
+  Left: File navigation (Home, Open, Recent, Settings, Help).
+  Centre: open a link / arXiv id / path, drop zone, three ways to start, recent files.
+  Right: default PDF reader (Windows), translation engine, useful shortcuts.
+  A PDF dropped anywhere in the window is opened by the Python side (web_gui.py).
 -->
 
-<div id="dashboard-screen" x-data="dashboardController()" style="padding-bottom: 90px; box-sizing: border-box;">
-    
-    <!-- LEFT PANEL: Dynamic drag and drop or manual file selection area -->
-    <div class="drop-panel unselectable" 
-         :class="{ 'dragover': isDragging }"
-         @dragover.prevent="isDragging = true"
-         @dragleave.prevent="isDragging = false"
-         @drop.prevent="handleFileDrop($event)">
-        
-        <!-- Logo Container -->
-        <div class="logo-container">
-            <img src="../RockTranslate_logo.png" alt="RockTranslate Logo">
-        </div>
+<div id="dashboard-screen" class="rt-home" x-data="dashboardController()"
+     @dragover.prevent="isDragging = true" @dragleave.self.prevent="isDragging = false" @drop.prevent="handleFileDrop($event)">
 
-        <!-- Localized drop instructions -->
-        <h2 class="dashboard-title" x-text="$store.i18n.translate('drag_drop_title')"></h2>
-
-        <!-- Select button -->
-        <button class="open-file-btn" @click="openFilePicker()">
-            <span class="open-file-ico" data-icon="folder-open"></span>
-            <span x-text="$store.i18n.translate('open_file_btn')"></span>
+    <!-- File navigation -->
+    <nav class="rt-home-nav unselectable" :aria-label="t('rb_tab_file')">
+        <button type="button" class="rt-home-nav-item" :class="{ 'on': view === 'home' }" @click="view = 'home'">
+            <span data-icon="layout-grid"></span><span x-text="t('home_nav_home')"></span>
         </button>
+        <button type="button" class="rt-home-nav-item" @click="openFilePicker()">
+            <span data-icon="folder-open"></span><span x-text="t('home_nav_open')"></span>
+        </button>
+        <button type="button" class="rt-home-nav-item" :class="{ 'on': view === 'recent' }" @click="view = 'recent'">
+            <span data-icon="history"></span><span x-text="t('home_nav_recent')"></span>
+        </button>
+        <div class="rt-home-nav-fill"></div>
+        <button type="button" class="rt-home-nav-item" @click="openSettings()">
+            <span data-icon="settings"></span><span x-text="t('home_nav_settings')"></span>
+        </button>
+        <button type="button" class="rt-home-nav-item" @click="openHelp()">
+            <span data-icon="circle-help"></span><span x-text="t('home_nav_help')"></span>
+        </button>
+    </nav>
 
-        <!-- Or open a PDF from a web link (arXiv, journal, repository...) -->
-        <!-- Or open from a web link, a local path (quoted or not), a file:// URI or an arXiv id;
-             "Paste & open" also opens a PDF FILE copied in the Explorer/Finder (Ctrl+V works anywhere) -->
-        <form class="url-open-form" @submit.prevent="openUrl()">
-            <input type="text" class="url-open-input" x-model="pdfUrl" spellcheck="false" autocomplete="off"
-                   :placeholder="$store.i18n.translate('rd_open_source_ph')"
-                   @dragover.stop @drop.stop>
-            <button type="submit" class="url-open-btn" :disabled="!pdfUrl.trim()"
-                    x-text="$store.i18n.translate('rd_open_btn')"></button>
-            <button type="button" class="url-paste-btn" @click="RT.openClipboard()"
-                    :title="$store.i18n.translate('rd_paste_open')" :aria-label="$store.i18n.translate('rd_paste_open')">
-                <span data-icon="clipboard-paste"></span>
-            </button>
-        </form>
+    <!-- Home -->
+    <div class="rt-home-body" x-show="view === 'home'">
+        <div class="rt-home-main">
+            <section class="rt-home-open">
+                <h1 class="rt-home-h1" x-text="t('home_title')"></h1>
+                <label for="rt-home-source" class="rt-home-label" x-text="t('home_source_label')"></label>
+                <form class="rt-home-row" @submit.prevent="openUrl()">
+                    <input id="rt-home-source" type="text" class="rt-home-input" x-model="pdfUrl" spellcheck="false" autocomplete="off"
+                           :placeholder="t('home_source_ph')" @dragover.stop @drop.stop>
+                    <button type="submit" class="rt-home-btn primary" :disabled="!pdfUrl.trim()" x-text="t('rd_open_btn')"></button>
+                    <button type="button" class="rt-home-btn" @click="openFilePicker()" x-text="t('home_browse')"></button>
+                </form>
+                <div class="rt-home-drop unselectable" :class="{ 'dragover': isDragging }">
+                    <span data-icon="download"></span>
+                    <span x-text="t('home_drop')"></span>
+                </div>
+            </section>
 
-        <!-- Reactive connection status indicators -->
-        <div class="connection-status">
-            <span :class="apiState.active ? 'status-active' : 'status-inactive'" 
-                  x-text="getApiStatusText()">
-            </span>
+            <section class="rt-home-cards unselectable">
+                <button type="button" class="rt-home-card" @click="startWith('translate')">
+                    <span class="rt-home-card-ic blue" data-icon="languages"></span>
+                    <span class="rt-home-card-txt">
+                        <span class="rt-home-card-title" x-text="t('home_card_translate')"></span>
+                        <span class="rt-home-card-sub" x-text="t('home_card_translate_sub')"></span>
+                    </span>
+                </button>
+                <button type="button" class="rt-home-card" @click="startWith('tools')">
+                    <span class="rt-home-card-ic green" data-icon="table"></span>
+                    <span class="rt-home-card-txt">
+                        <span class="rt-home-card-title" x-text="t('home_card_extract')"></span>
+                        <span class="rt-home-card-sub" x-text="t('home_card_extract_sub')"></span>
+                    </span>
+                </button>
+                <button type="button" class="rt-home-card" @click="startWith('ai')">
+                    <span class="rt-home-card-ic orange" data-icon="message-circle-question"></span>
+                    <span class="rt-home-card-txt">
+                        <span class="rt-home-card-title" x-text="t('home_card_ask')"></span>
+                        <span class="rt-home-card-sub" x-text="t('home_card_ask_sub')"></span>
+                    </span>
+                </button>
+            </section>
+
+            <section class="rt-home-recent">
+                <div class="rt-home-head">
+                    <h2 x-text="t('home_nav_recent')"></h2>
+                    <button type="button" class="rt-home-link" x-show="recentFiles.length > 0" @click="view = 'recent'" x-text="t('home_show_all')"></button>
+                </div>
+                <div class="rt-home-empty" x-show="recentFiles.length === 0" x-text="t('no_recent_docs')"></div>
+                <div class="rt-home-grid">
+                    <template x-for="file in recentFiles.slice(0, 4)" :key="file.path">
+                        <button type="button" class="rt-home-doc" @click="loadRecentFile(file.path)" :title="file.path">
+                            <span class="rt-home-thumb" aria-hidden="true">
+                                <span class="rt-home-page"><i class="w70"></i><i></i><i></i><i class="w80"></i><i class="fig"></i><i></i></span>
+                            </span>
+                            <span class="rt-home-doc-info">
+                                <span class="rt-home-doc-name" x-text="file.name"></span>
+                                <span class="rt-home-doc-meta" x-text="fileMeta(file)"></span>
+                                <span class="rt-home-bar" x-show="file.pages > 0"><span :style="'width:' + filePct(file) + '%'"></span></span>
+                            </span>
+                        </button>
+                    </template>
+                </div>
+            </section>
         </div>
+
+        <aside class="rt-home-side">
+            <div class="rt-home-panel accent" x-show="showDefaultCard()" x-cloak>
+                <h2 x-text="t('home_default_title')"></h2>
+                <p x-text="t('home_default_text')"></p>
+                <div class="rt-home-row">
+                    <button type="button" class="rt-home-btn primary small" @click="makeDefault()" x-text="t('home_default_set')"></button>
+                    <button type="button" class="rt-home-btn small" @click="dismissDefault()" x-text="t('home_later')"></button>
+                </div>
+            </div>
+
+            <div class="rt-home-panel">
+                <h2 x-text="t('home_engine')"></h2>
+                <div class="rt-home-kv"><span x-text="t('home_engine_model')"></span><span x-text="apiState.model"></span></div>
+                <div class="rt-home-kv">
+                    <span x-text="t('home_engine_key')"></span>
+                    <span :class="apiState.active ? 'ok' : 'bad'" x-text="keyText()"></span>
+                </div>
+                <div class="rt-home-kv"><span x-text="t('home_engine_lang')"></span><span x-text="langLabel()"></span></div>
+                <button type="button" class="rt-home-link" @click="openApiConfig()" x-text="t('home_engine_change')"></button>
+            </div>
+
+            <div class="rt-home-panel">
+                <h2 x-text="t('home_shortcuts')"></h2>
+                <div class="rt-home-kv"><span x-text="t('home_sc_commands')"></span><kbd>Ctrl K</kbd></div>
+                <div class="rt-home-kv"><span x-text="t('home_sc_open')"></span><kbd>Ctrl O</kbd></div>
+                <div class="rt-home-kv"><span x-text="t('home_sc_translate_sel')"></span><kbd>Ctrl T</kbd></div>
+                <div class="rt-home-kv"><span x-text="t('home_sc_ask')"></span><kbd>Ctrl J</kbd></div>
+                <div class="rt-home-kv"><span x-text="t('home_sc_ribbon')"></span><kbd>Ctrl F1</kbd></div>
+            </div>
+        </aside>
     </div>
 
-    <!-- RIGHT PANEL: Historically verified opened documents lists -->
-    <div class="recent-panel">
-        <h3 class="recent-title unselectable" x-text="$store.i18n.translate('recent_docs_title')"></h3>
-        
-        <div class="recent-list-scroll">
-            <!-- Render empty state if list is empty -->
-            <template x-if="recentFiles.length === 0">
-                <div class="recent-empty-state unselectable" x-text="$store.i18n.translate('no_recent_docs')"></div>
-            </template>
-
-            <!-- Loop to render card elements -->
-            <template x-for="file in recentFiles" :key="file.path">
-                <div class="recent-card" @click="loadRecentFile(file.path)">
-                    <span class="recent-card-icon">📄</span>
-                    <div class="recent-card-details">
-                        <span class="recent-card-name" x-text="file.name"></span>
-                        <span class="recent-card-path" :title="file.path" x-text="file.path"></span>
-                    </div>
-                </div>
-            </template>
+    <!-- All recent files -->
+    <div class="rt-home-body" x-show="view === 'recent'" x-cloak>
+        <div class="rt-home-main">
+            <div class="rt-home-head">
+                <h1 class="rt-home-h1" x-text="t('home_nav_recent')"></h1>
+                <button type="button" class="rt-home-link" x-show="recentFiles.length > 0" @click="clearHistory()" x-text="t('item_clear_history')"></button>
+            </div>
+            <div class="rt-home-empty" x-show="recentFiles.length === 0" x-text="t('no_recent_docs')"></div>
+            <div class="rt-home-list">
+                <template x-for="file in recentFiles" :key="file.path">
+                    <button type="button" class="rt-home-li" @click="loadRecentFile(file.path)" :title="file.path">
+                        <span class="rt-home-li-ic" data-icon="file-text"></span>
+                        <span class="rt-home-li-txt">
+                            <span class="rt-home-doc-name" x-text="file.name"></span>
+                            <span class="rt-home-li-path" x-text="file.path"></span>
+                        </span>
+                        <span class="rt-home-doc-meta" x-text="fileMeta(file, true)"></span>
+                    </button>
+                </template>
+            </div>
         </div>
     </div>
 </div>

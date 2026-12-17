@@ -44,6 +44,7 @@
     <script src="js/i18n.js"></script>
     <script src="js/reader_i18n.js"></script>
     <script src="js/ribbon_i18n.js"></script>
+    <script src="js/home_i18n.js"></script>
     <script src="js/theme.js"></script>
 
     <!-- Component JS Controllers -->
@@ -468,8 +469,11 @@
                         const result = await window.pywebview.api.open_file_dialog();
                         if (result && result.status === 'success') {
                             window.pywebview.api.extract_pdf(result.path);
+                        } else {
+                            window.RT_TAB_AFTER_OPEN = null;  // a home card's tab, picker cancelled
                         }
                     } catch (e) {
+                        window.RT_TAB_AFTER_OPEN = null;
                         console.error("[Shell] Error opening file picker:", e);
                     }
                 },

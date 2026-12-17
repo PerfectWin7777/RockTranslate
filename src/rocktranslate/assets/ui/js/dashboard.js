@@ -1,117 +1,145 @@
 /**
- * RockTranslate — Welcome Dashboard Alpine.js Controller
+ * RockTranslate — Home screen controller (2.09)
  * Path: src/rocktranslate/assets/ui/js/dashboard.js
- * 
- * Manages dragging states, fetches recent document histories, 
- * and handles secure bridge communications with the Python background API.
- * 
- * Author: RockTranslate Contributors
+ *
+ * The File tab when no document is open (components/dashboard.html):
+ * open a source, three ways to start, recent files with their progress,
+ * default PDF reader (Windows), translation engine and shortcuts.
+ *
  * License: MIT License
- * Version: 1.0.0
  */
 
 function dashboardController() {
+    const api = () => (window.pywebview && window.pywebview.api) || null;
+    const DISMISS_KEY = 'rt-home-default-later';
+
     return {
-        // Drop area active dragging highlight marker
+        view: 'home',            // 'home' | 'recent'
         isDragging: false,
-
-        // Array containing verified local history items: [{ name, path }]
-        recentFiles: [],
-
-        // Current translation API connection and key status map
-        apiState: {
-            active: false,
-            provider: 'Google Gemini',
-            model: 'gemini-3.5-flash-lite'
-        },
-
-        /**
-         * Standard Alpine.js initialization hook.
-         * Syncs with the pywebview host bridge safely when ready.
-         */
-        init() {
-            const load = () => this.loadDashboardData();
-
-            // Bypass initialization delays if pywebview is already fully injected
-            rtBridge.whenReady(load);  // waits until every Python method is attached
-            window.addEventListener('python-api-ready', load);  // explicit refresh requests
-
-            // Real-time synchronization of recent documents list and API credential status
-            window.addEventListener('refresh-menu-data', load);
-        },
-
-        /**
-         * Fetches verified recent items and active model credentials from Python.
-         */
-        async loadDashboardData() {
-            try {
-                // Fetch recent files lists
-                const files = await window.pywebview.api.get_recent_files();
-                this.recentFiles = files || [];
-
-                // Fetch current configuration credentials state
-                const status = await window.pywebview.api.get_api_status();
-                if (status) {
-                    this.apiState = status;
-                }
-            } catch (error) {
-                console.error("[Dashboard] Error syncing settings with backend:", error);
-            }
-        },
-
-        /**
-         * Resolves the localized API model status indicator text.
-         */
-        getApiStatusText() {
-            const i18nStore = Alpine.store('i18n');
-            if (!this.apiState.active) {
-                return i18nStore.translate('api_setup_required', { provider: this.apiState.provider });
-            }
-            if (this.apiState.provider === "Ollama (Local)") {
-                return i18nStore.translate('api_active_local', { model: this.apiState.model });
-            }
-            return i18nStore.translate('api_active_remote', { provider: this.apiState.provider, model: this.apiState.model });
-        },
-
-        /**
-         * Triggers the native platform file selection dialog window.
-         */
-        // Web link typed or pasted in the dashboard field
+        recentFiles: [],         // [{ name, path, pages?, done?, opened? }]
+        apiState: { active: false, provider: 'Google Gemini', model: 'gemini-3.5-flash-lite' },
+        targetLang: 'French',
+        platform: '',
+        isDefaultReader: true,   // hides the card until Windows says otherwise
+        defaultLater: false,
         pdfUrl: '',
 
-        /** Opens what was typed or pasted: link, local path, file:// URI or arXiv id (resolved in Python). */
+        init() {
+            try { this.defaultLater = localStorage.getItem(DISMISS_KEY) === '1'; } catch (e) { }
+            const load = () => this.loadDashboardData();
+            rtBridge.whenReady(load);
+            window.addEventListener('python-api-ready', load);
+            window.addEventListener('refresh-menu-data', load);
+            // Back from Windows' Default apps page
+            window.addEventListener('focus', () => this.refreshDefaultReader());
+            // Back on the home screen: start from its first view
+            window.addEventListener('rt-home-shown', () => { this.view = 'home'; load(); });
+        },
+
+        t(key, vars) { return Alpine.store('i18n').translate(key, vars || {}); },
+
+        async loadDashboardData() {
+            const a = api();
+            if (!a) return;
+            try {
+                const files = await a.get_recent_files();
+                this.recentFiles = files || [];
+                const status = await a.get_api_status();
+                if (status) this.apiState = status;
+                if (a.get_target_language) {
+                    const lang = await a.get_target_language();
+                    if (lang) this.targetLang = lang;
+                }
+                if (!this.platform && a.get_window_state) {
+                    const st = await a.get_window_state();
+                    this.platform = (st && st.platform) || '';
+                }
+            } catch (error) {
+                console.error('[Home] Error syncing with backend:', error);
+            }
+            this.refreshDefaultReader();
+        },
+
+        // ── engine panel ──
+        keyText() {
+            if (this.apiState.provider === 'Ollama (Local)') return this.t('home_key_local');
+            return this.t(this.apiState.active ? 'home_key_ok' : 'home_key_missing');
+        },
+        langLabel() { return window.RT_LANG_LABEL ? RT_LANG_LABEL(this.targetLang) : this.targetLang; },
+        openApiConfig() { window.dispatchEvent(new CustomEvent('trigger-show-api-config')); },
+        openSettings() { window.dispatchEvent(new CustomEvent('open-preferences', { detail: {} })); },
+        openHelp() { window.dispatchEvent(new CustomEvent('rt-select-tab', { detail: { id: 'help' } })); },
+
+        // ── default PDF reader (Windows only) ──
+        showDefaultCard() { return this.platform === 'windows' && !this.isDefaultReader && !this.defaultLater; },
+        async refreshDefaultReader() {
+            const a = api();
+            if (this.platform !== 'windows' || !a || !a.default_reader_status) return;
+            try { const st = await a.default_reader_status(); this.isDefaultReader = !!(st && st.is_default); } catch (e) { }
+        },
+        // Windows lets only the user pick the default app: this opens that page on RockTranslate
+        async makeDefault() { const a = api(); if (a && a.make_default_reader) await a.make_default_reader(); },
+        dismissDefault() {
+            this.defaultLater = true;
+            try { localStorage.setItem(DISMISS_KEY, '1'); } catch (e) { }
+        },
+
+        // ── recent files ──
+        filePct(f) {
+            if (!(f.pages > 0)) return 0;
+            return Math.max(0, Math.min(100, Math.round(100 * (f.done || 0) / f.pages)));
+        },
+        fileWhen(ts) {
+            if (!ts) return '';
+            const d = new Date(ts * 1000), now = new Date();
+            const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+            const diff = Math.round((day(now) - day(d)) / 86400000);
+            const loc = Alpine.store('i18n').locale || 'en';
+            try {
+                if (diff >= 0 && diff <= 1) return new Intl.RelativeTimeFormat(loc, { numeric: 'auto' }).format(-diff, 'day');
+                if (diff > 1 && diff < 7) return new Intl.DateTimeFormat(loc, { weekday: 'long' }).format(d);
+                return new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short' }).format(d);
+            } catch (e) { return d.toLocaleDateString(); }
+        },
+        fileMeta(f, long) {
+            const parts = [];
+            if (f.pages > 0) {
+                parts.push(f.pages === 1 ? this.t('home_page_one') : this.t('home_pages', { n: f.pages }));
+                parts.push(f.done > 0 ? this.t('home_translated', { done: f.done, total: f.pages }) : this.t('home_not_translated'));
+            }
+            const when = this.fileWhen(f.opened);
+            if (when) parts.push(when);
+            if (!parts.length && !long) {
+                // Opened before 2.09: no details yet, show the folder name
+                const dirs = String(f.path || '').split(/[\\/]/).filter(Boolean);
+                return dirs.length > 1 ? dirs[dirs.length - 2] : '';
+            }
+            return parts.join(' · ');
+        },
+        loadRecentFile(filePath) { const a = api(); if (a) a.extract_pdf(filePath); },
+        async clearHistory() {
+            const ok = await Alpine.store('dialogs').confirm(this.t('clear_history_confirm_msg'));
+            if (!ok) return;
+            const a = api();
+            if (a && a.clear_recent_history) await a.clear_recent_history();
+            this.loadDashboardData();
+        },
+
+        // ── opening ──
         async openUrl() {
             const text = (this.pdfUrl || '').trim();
             if (!text) return;
             if (await RT.openSource(text)) this.pdfUrl = '';
         },
-
-        async openFilePicker() {
-            try {
-                const result = await window.pywebview.api.open_file_dialog();
-                if (result && result.status === 'success') {
-                    // Start Python background extraction worker immediately
-                    window.pywebview.api.extract_pdf(result.path);
-                }
-            } catch (error) {
-                console.error("[Dashboard] Error triggering dialog window:", error);
-            }
+        openFilePicker() { window.dispatchEvent(new CustomEvent('trigger-file-picker')); },
+        // A card: choose the file, then show the ribbon tab that does that job
+        startWith(tab) {
+            window.RT_TAB_AFTER_OPEN = tab;
+            this.openFilePicker();
         },
-
-        /**
-         * Handles local filesystem drops safely on the dashed border panel.
-         */
-        handleFileDrop(event) {
+        handleFileDrop() {
+            // The Python side (web_gui.py) opens the dropped file
             this.isDragging = false;
-            // Native Python-side handler will automatically capture 'pywebviewFullPath' on drop
         },
-
-
-        /**
-         * Loads a file directly when clicked from the recent files panel list.
-         */
-        loadRecentFile(filePath) {
-            window.pywebview.api.extract_pdf(filePath);
-        }
     };
 }

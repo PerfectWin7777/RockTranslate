@@ -17,8 +17,9 @@
         </span>
     </div>
 
-    <!-- RIGHT PANEL: Zoom percentage increments widget -->
-    <div class="status-zoom-widget">
+    <!-- RIGHT PANEL: version with no document, else the zoom widget -->
+    <div class="status-version" x-show="!docOpen && version" x-cloak x-text="'RockTranslate ' + version"></div>
+    <div class="status-zoom-widget" x-show="docOpen">
         <!-- Decrement button (-) -->
         <button class="status-zoom-btn" @click="decrement()" :title="$store.i18n.translate('item_zoom_out')">-</button>
 

@@ -28,13 +28,21 @@ class HistoryApiMixin:
             if not isinstance(files_list, list):
                 files_list = []
 
+            meta = config_db.get("RecentFiles", "recent_meta", {})
+            if not isinstance(meta, dict):
+                meta = {}
             verified_files = []
             for file_path in files_list:
                 if os.path.exists(file_path):
-                    verified_files.append({
-                        "name": os.path.basename(file_path),
-                        "path": file_path
-                    })
+                    entry = {"name": os.path.basename(file_path), "path": file_path}
+                    # What the home screen shows under each recent file: page count,
+                    # pages already translated and when it was last opened (if known)
+                    info = meta.get(os.path.normcase(os.path.normpath(os.path.abspath(file_path))))
+                    if isinstance(info, dict):
+                        for key in ("pages", "done", "opened"):
+                            if isinstance(info.get(key), (int, float)):
+                                entry[key] = info[key]
+                    verified_files.append(entry)
             return verified_files
         except Exception as error:
             logger.warning(f" Could not read recent files JSON registry: {error}")
@@ -90,6 +98,7 @@ class HistoryApiMixin:
 
     def clear_recent_history(self) -> None:
         config_db.set("RecentFiles", "recent_list", [])
+        config_db.set("RecentFiles", "recent_meta", {})
         # Send event to JS to refresh recent files across all views in real-time
         if hasattr(self, "_send_js"):
             self._send_js("window.dispatchEvent(new CustomEvent('refresh-menu-data'))")

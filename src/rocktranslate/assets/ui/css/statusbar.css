@@ -152,3 +152,6 @@
     animation: rt-stripes 0.8s linear infinite;
 }
 @keyframes rt-stripes { from { background-position: 0 0; } to { background-position: 14px 0; } }
+
+/* No document open: the version in place of the zoom */
+.status-version { font-size: 11.5px; color: var(--rt-text-2); white-space: nowrap; }

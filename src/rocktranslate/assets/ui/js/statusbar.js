@@ -73,7 +73,14 @@ function statusbarController() {
                 : this.statusText;
         },
 
+        // Shown on the right with no document open (in place of the zoom)
+        version: '',
+        get docOpen() { return !!(Alpine.store('reader') && Alpine.store('reader').activePath); },
+
         init() {
+            rtBridge.whenReady(async () => {
+                try { const a = window.pywebview.api; if (a.get_app_version) this.version = await a.get_app_version(); } catch (e) { }
+            });
             window.addEventListener('app-busy', (e) => { this.busy = !!(e.detail && e.detail.on); });
             window.addEventListener('export-progress', (e) => {
                 const d = e.detail || {};

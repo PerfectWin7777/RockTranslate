@@ -261,6 +261,7 @@ class TranslationApiMixin:
                                  name="rocktranslate-prep", daemon=True).start()
 
             config_db.set("RecentFiles", "active_total_pages", total_pages)
+            self._note_recent(pdf_path, pages=int(total_pages), opened=int(time.time()))
 
             self._send_status_i18n("status_extraction_success")
             logger.info(f"Document opened: {total_pages} pages, {len(self._original_texts)} segments mapped.")
@@ -924,6 +925,8 @@ class TranslationApiMixin:
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump({"format": 2, "translations": flat}, f, ensure_ascii=False)
             os.replace(tmp, path)
+            done = sum(1 for page in self._translated_pages.values() if page)
+            self._note_recent(self._active_pdf_path, done=done)
         except OSError as e:
             logger.warning(f"Could not persist translations: {e}")
 
@@ -1134,6 +1137,31 @@ class TranslationApiMixin:
         except Exception as e:
             logger.info(f" Error updating history registry: {e}")
     
+    def _note_recent(self, file_path: Optional[str], **values: int) -> None:
+        """
+        Keeps, for each recent file, what the home screen shows under it:
+        page count, pages already translated and when it was last opened.
+        """
+        if not file_path:
+            return
+        try:
+            meta = config_db.get("RecentFiles", "recent_meta", {})
+            if not isinstance(meta, dict):
+                meta = {}
+            key = os.path.normcase(os.path.normpath(os.path.abspath(file_path)))
+            info = meta.get(key) if isinstance(meta.get(key), dict) else {}
+            if all(info.get(k) == v for k, v in values.items()):
+                return
+            info.update(values)
+            meta[key] = info
+            recent = config_db.get("RecentFiles", "recent_list", [])
+            if isinstance(recent, list):
+                keep = {os.path.normcase(os.path.normpath(os.path.abspath(p))) for p in recent if isinstance(p, str)}
+                meta = {k: v for k, v in meta.items() if k in keep or k == key}
+            config_db.set("RecentFiles", "recent_meta", meta)
+        except Exception as e:
+            logger.info(f" Could not update recent file details: {e}")
+
     def get_total_pages(self) -> int:
         """
         Returns the total number of pages in the currently active document.
