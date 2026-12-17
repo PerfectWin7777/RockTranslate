@@ -27,6 +27,7 @@
     cursor: ns-resize; z-index: 3;
 }
 .rt-tb-logo { display: flex; align-items: center; flex: 0 0 auto; margin-right: 4px; }
+.rt-tb-logo img { display: block; width: 20px; height: 20px; pointer-events: none; }
 .rt-tb-tabs { display: flex; align-items: stretch; height: 100%; gap: 1px; flex: 0 1 auto; overflow: hidden; }
 .rt-tb-tab {
     appearance: none; border: 0; background: transparent; color: var(--rt-text-2);
