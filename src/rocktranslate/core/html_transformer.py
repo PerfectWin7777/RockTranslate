@@ -26,7 +26,9 @@ import time
 import unicodedata
 from collections import deque
 from typing import Callable, Optional, Dict, Tuple, List, Set, Any
-from bs4 import BeautifulSoup, NavigableString
+import html as _html
+import lxml.html
+from lxml import etree as _etree
 from loguru import logger
 
 from .config_manager import config_db
@@ -52,6 +54,122 @@ MAX_BUSY_SILENCE_SECONDS = 900.0
 
 # Last pdf2htmlEX failure reason (stderr tail), surfaced to the UI/CLI.
 LAST_CONVERSION_ERROR: Dict[str, str] = {"message": ""}
+
+
+# ── Tree helpers ─────────────────────────────────────────────────────────────
+# instrument_html works on an lxml tree (parsing and serializing with
+# BeautifulSoup took half of its time). The CSS readers and a few helpers below
+# also accept a BeautifulSoup tree, for callers that still pass one.
+_LxmlElement = _etree._Element
+
+
+def _is_lxml(node: Any) -> bool:
+    return isinstance(node, _LxmlElement)
+
+
+def _tag(node: Any) -> Optional[str]:
+    """Tag name of an element, None for text and comments."""
+    if _is_lxml(node):
+        return node.tag if isinstance(node.tag, str) else None
+    return getattr(node, "name", None)
+
+
+def _cls(node: Any) -> List[str]:
+    """CSS classes of an element as a list ([] for text)."""
+    try:
+        value = node.get("class")
+    except AttributeError:      # text, None
+        return []
+    if not value:
+        return []
+    if type(value) is str:
+        return value.split()
+    return [str(c) for c in value]
+
+
+def _text(node: Any) -> str:
+    """All the text under a node (comments excluded)."""
+    if isinstance(node, str):
+        return str(node)
+    if _is_lxml(node):
+        if not isinstance(node.tag, str):
+            return ""
+        if not len(node):
+            return node.text or ""
+        return "".join(node.itertext())
+    return node.get_text()
+
+
+def _set(node: Any, name: str, value: str) -> None:
+    if _is_lxml(node):
+        node.set(name, value)
+    else:
+        node[name] = value
+
+
+def _pieces(el: Any) -> List[Any]:
+    """Children of an element, text runs as str, in document order. On an
+    lxml tree the text after each child (its tail) becomes a piece of its own
+    and is taken off the child, so moving the child never carries it along."""
+    if not _is_lxml(el):
+        return list(el.contents)
+    out: List[Any] = []
+    if el.text:
+        out.append(el.text)
+    for child in list(el):
+        tail = child.tail
+        child.tail = None
+        out.append(child)
+        if tail:
+            out.append(tail)
+    return out
+
+
+def _append(parent: Any, node: Any) -> None:
+    """Append an element or a text run at the end of an element."""
+    if not _is_lxml(parent):
+        parent.append(node)
+        return
+    if isinstance(node, str):
+        if len(parent):
+            last = parent[-1]
+            last.tail = (last.tail or "") + node
+        else:
+            parent.text = (parent.text or "") + node
+    else:
+        parent.append(node)
+
+
+def _inner_html(el: Any) -> str:
+    """HTML of an element's content, without the element itself."""
+    if not len(el):
+        return _html.escape(el.text or "", quote=False)
+    # One serialization of the element, its own tags cut off: the start tag
+    # ends at the first ">" (attribute values are escaped, so hold none).
+    whole = lxml.html.tostring(el, encoding="unicode", with_tail=False)
+    return whole[whole.index(">") + 1:whole.rindex("<")]
+
+
+def _new(tag: str, attrs: Optional[Dict[str, str]] = None, text: Optional[str] = None) -> Any:
+    el = lxml.html.Element(tag)
+    for name, value in (attrs or {}).items():
+        el.set(name, value)
+    if text is not None:
+        el.text = text
+    return el
+
+
+def _style_tags(doc: Any) -> List[Any]:
+    if _is_lxml(doc):
+        return list(doc.iter("style"))
+    return doc.find_all(["style"])
+
+
+def _css(tag: Any, string: bool = False) -> str:
+    """Text of a <style> element (string=True: BeautifulSoup's .string)."""
+    if _is_lxml(tag):
+        return tag.text or ""
+    return (tag.string or "") if string else tag.get_text()
 
 def _remove_quietly(path: str) -> None:
     try:
@@ -321,21 +439,21 @@ def convert_pdf_to_html(
 
 
 
-def parse_matrix_classes(soup: BeautifulSoup) -> Dict[str, Tuple[float, float]]:
+def parse_matrix_classes(soup: Any) -> Dict[str, Tuple[float, float]]:
     """
     Parses unscaled CSS transform matrix properties from style tags.
     Robust pattern tolerating spaces, negative signs, and multiple rules.
     (e.g., .m0 { transform: matrix(0.125, 0, 0, 0.125, 0, 0); } -> {'m0': (0.125, 0.125)})
     
     Args:
-        soup: BeautifulSoup object parsed from raw HTML.
+        soup: Parsed raw HTML (lxml tree, or BeautifulSoup).
 
     Returns:
         Dict[str, Tuple[float, float]]: Mapping of matrix classes to (scaleX, scaleY) factors.
     """
     matrix_map: Dict[str, Tuple[float, float]] = {}
-    for style_tag in soup.find_all("style"):
-        text = style_tag.string or ""
+    for style_tag in _style_tags(soup):
+        text = _css(style_tag, True)
         # Improved pattern capturing scaleX and scaleY with sign and spacing tolerance
         for m in re.finditer(r'\.(m\w+)\s*\{[^}]*transform\s*:\s*matrix\s*\(\s*(-?[\d\.]+)\s*,\s*-?[\d\.]+\s*,\s*-?[\d\.]+\s*,\s*(-?[\d\.]+)\s*,', text):
             cls: str = m.group(1)
@@ -345,7 +463,7 @@ def parse_matrix_classes(soup: BeautifulSoup) -> Dict[str, Tuple[float, float]]:
     return matrix_map
 
 
-def parse_rotated_matrix_classes(soup: BeautifulSoup) -> Dict[str, Tuple[float, float, float, float, float, float]]:
+def parse_rotated_matrix_classes(soup: Any) -> Dict[str, Tuple[float, float, float, float, float, float]]:
     """
     Matrix classes that rotate the text (b or c not zero), e.g. the columns of
     a table printed sideways: .m1{transform:matrix(0,-0.325,0.325,0,0,0)}.
@@ -358,8 +476,8 @@ def parse_rotated_matrix_classes(soup: BeautifulSoup) -> Dict[str, Tuple[float, 
     num = r"(-?[\d.]+(?:e-?\d+)?)"
     pattern = (r"\.(m\w+)\s*\{[^}]*transform\s*:\s*matrix\s*\(\s*" + num + r"\s*,\s*" + num
                + r"\s*,\s*" + num + r"\s*,\s*" + num + r"\s*,")
-    for style_tag in soup.find_all("style"):
-        for m in re.finditer(pattern, style_tag.string or ""):
+    for style_tag in _style_tags(soup):
+        for m in re.finditer(pattern, _css(style_tag, True)):
             ma, mb, mc, md = (float(m.group(i)) for i in range(2, 6))
             if abs(mb) <= 1e-6 and abs(mc) <= 1e-6:
                 continue
@@ -383,7 +501,7 @@ def to_line_frame(box: Tuple[float, float, float, float], rot: Tuple[float, floa
     return (min(xs), max(xs), min(ys), max(ys))
 
 
-def parse_spacer_widths(soup: BeautifulSoup) -> Dict[str, float]:
+def parse_spacer_widths(soup: Any) -> Dict[str, float]:
     """
     Parse horizontal spacer widths from CSS style tags inside the HTML document.
 
@@ -393,7 +511,7 @@ def parse_spacer_widths(soup: BeautifulSoup) -> Dict[str, float]:
     into standard virtual pixels (px) to prevent layout breakages.
 
     Args:
-        soup (BeautifulSoup): The parsed BeautifulSoup object of the HTML page.
+        soup: The parsed HTML page (lxml tree, or BeautifulSoup).
 
     Returns:
         Dict[str, float]: A mapping of spacer class names to their width in pixels.
@@ -405,8 +523,8 @@ def parse_spacer_widths(soup: BeautifulSoup) -> Dict[str, float]:
         r'\._([a-fA-F0-9\w]+)\s*\{[^}]*?\b(margin-left|margin-right|left|right|width)\s*:\s*(-?[\d\.]+)\s*(px|pt|em|rem|%)'
     )
 
-    for style_tag in soup.find_all("style"):
-        text = style_tag.get_text()
+    for style_tag in _style_tags(soup):
+        text = _css(style_tag)
         for match in pattern.finditer(text):
             class_name = match.group(1)
             raw_value = float(match.group(3))
@@ -425,7 +543,7 @@ def parse_spacer_widths(soup: BeautifulSoup) -> Dict[str, float]:
     return spacer_map
 
 
-def parse_color_classes(soup: BeautifulSoup) -> Dict[str, str]:
+def parse_color_classes(soup: Any) -> Dict[str, str]:
     """
     Parse font color classes from CSS style tags inside the HTML document.
 
@@ -435,7 +553,7 @@ def parse_color_classes(soup: BeautifulSoup) -> Dict[str, str]:
     Features robust error handling to prevent pipeline failures.
 
     Args:
-        soup (BeautifulSoup): The parsed BeautifulSoup object of the HTML page.
+        soup: The parsed HTML page (lxml tree, or BeautifulSoup).
 
     Returns:
         Dict[str, str]: A mapping of CSS classes (like 'fc0') to their Hex codes.
@@ -446,8 +564,8 @@ def parse_color_classes(soup: BeautifulSoup) -> Dict[str, str]:
             r'\.(fc\w+)\s*\{[^}]*?color\s*:\s*([^;}]+)'
         )
 
-        for style_tag in soup.find_all("style"):
-            text = style_tag.get_text()
+        for style_tag in _style_tags(soup):
+            text = _css(style_tag)
             for match in pattern.finditer(text):
                 class_name = match.group(1)
                 color_value = match.group(2).strip()
@@ -472,7 +590,7 @@ def parse_color_classes(soup: BeautifulSoup) -> Dict[str, str]:
     return color_map
 
 
-def parse_hidden_color_classes(soup: BeautifulSoup) -> Set[str]:
+def parse_hidden_color_classes(soup: Any) -> Set[str]:
     """Font color classes drawn invisible (`.fc0{color:transparent;}`).
 
     pdf2htmlEX gives them to text painted with render mode 3: the hidden text
@@ -481,20 +599,20 @@ def parse_hidden_color_classes(soup: BeautifulSoup) -> Set[str]:
     """
     hidden: Set[str] = set()
     pattern = re.compile(r'\.(fc\w+)\s*\{[^}]*?color\s*:\s*transparent')
-    for style_tag in soup.find_all("style"):
-        hidden.update(m.group(1) for m in pattern.finditer(style_tag.get_text()))
+    for style_tag in _style_tags(soup):
+        hidden.update(m.group(1) for m in pattern.finditer(_css(style_tag)))
     return hidden
 
 
-def parse_position_classes(soup: BeautifulSoup) -> Tuple[Dict[str, float], Dict[str, float]]:
+def parse_position_classes(soup: Any) -> Tuple[Dict[str, float], Dict[str, float]]:
     """
     Parses unscaled CSS coordinates from style tags to understand visual layout.
     Extracts x classes (.x1 { left: 85px; }) and y classes (.y1 { bottom: 234px; })
     """
     x_map: Dict[str, float] = {}
     y_map: Dict[str, float] = {}
-    for style_tag in soup.find_all("style"):
-        text = style_tag.get_text()
+    for style_tag in _style_tags(soup):
+        text = _css(style_tag)
         for m in re.finditer(r'\.(x\w+)\s*\{\s*(?:left|margin-left)\s*:\s*([\d\.-]+)\s*px', text):
             x_map[m.group(1)] = float(m.group(2))
         for m in re.finditer(r'\.(y\w+)\s*\{\s*(?:bottom|top|margin-bottom|margin-top)\s*:\s*([\d\.-]+)\s*px', text):
@@ -510,14 +628,14 @@ _MAPSTO_RE = re.compile(r"(?<![0-9])7\s?→")
 
 # Bump whenever instrument_html output changes: cached workspaces built by an
 # older pipeline are then re-instrumented from the cached raw HTML.
-PIPELINE_VERSION = 51
+PIPELINE_VERSION = 52
 
 
-def parse_font_sizes(soup: BeautifulSoup) -> Dict[str, float]:
+def parse_font_sizes(soup: Any) -> Dict[str, float]:
     """Screen font sizes of pdf2htmlEX fsN classes, in px (first definition wins)."""
     sizes: Dict[str, float] = {}
-    for style_tag in soup.find_all("style"):
-        for m in re.finditer(r"\.(fs[0-9a-f]+)\{font-size:([\d.]+)px;\}", style_tag.get_text()):
+    for style_tag in _style_tags(soup):
+        for m in re.finditer(r"\.(fs[0-9a-f]+)\{font-size:([\d.]+)px;\}", _css(style_tag)):
             sizes.setdefault(m.group(1), float(m.group(2)))
     return sizes
 
@@ -561,7 +679,7 @@ def _woff_font_style(data: bytes) -> Tuple[int, bool, str]:
         return 400, False, ""
 
 
-def apply_embedded_font_styles(soup: BeautifulSoup) -> None:
+def apply_embedded_font_styles(soup: Any) -> None:
     """Declare the real weight, style and kind of every embedded font.
 
     pdf2htmlEX writes each embedded subset font as its own family with
@@ -575,8 +693,8 @@ def apply_embedded_font_styles(soup: BeautifulSoup) -> None:
     import base64
     face_re = re.compile(r"@font-face\{font-family:(ff[0-9a-f]+);src:url\('data:application/font-woff;base64,([A-Za-z0-9+/=]+)'\)([^{}]*)\}")
     styles: Dict[str, Tuple[int, bool, str]] = {}
-    for style_tag in soup.find_all("style"):
-        for m in face_re.finditer(style_tag.get_text()):
+    for style_tag in _style_tags(soup):
+        for m in face_re.finditer(_css(style_tag)):
             try:
                 styles[m.group(1)] = _woff_font_style(base64.b64decode(m.group(2)))
             except Exception:
@@ -607,8 +725,8 @@ def apply_embedded_font_styles(soup: BeautifulSoup) -> None:
         return ".%s{%s}" % (m.group(1), body)
 
     class_re = re.compile(r"\.(ff[0-9a-f]+)\{(font-family:ff[0-9a-f]+;[^{}]*)\}")
-    for style_tag in soup.find_all("style"):
-        text = style_tag.string
+    for style_tag in _style_tags(soup):
+        text = _css(style_tag, True)
         if not text or "ff" not in text:
             continue
         new_text = class_re.sub(cls, face_re.sub(face, text))
@@ -616,6 +734,9 @@ def apply_embedded_font_styles(soup: BeautifulSoup) -> None:
             # A Stylesheet string, as the parser makes: BeautifulSoup's
             # get_text() skips a plain string inside <style>, and every CSS
             # class read after this (spacers, positions, sizes) was lost.
+            if _is_lxml(style_tag):
+                style_tag.text = new_text
+                continue
             try:
                 from bs4.element import Stylesheet
                 style_tag.string = Stylesheet(new_text)
@@ -623,7 +744,7 @@ def apply_embedded_font_styles(soup: BeautifulSoup) -> None:
                 style_tag.string = new_text
 
 
-def detect_symbol_font_classes(soup: BeautifulSoup) -> Set[str]:
+def detect_symbol_font_classes(soup: Any) -> Set[str]:
     """
     Detects pdf2htmlEX font classes (ffN) that use a broken symbol encoding.
 
@@ -633,11 +754,21 @@ def detect_symbol_font_classes(soup: BeautifulSoup) -> Set[str]:
     """
     suspicious = set("ðÞ¼þ")
     stats: Dict[str, List[int]] = {}  # cls -> [suspicious, letters, total]
-    for tag in soup.find_all(class_=re.compile(r"^ff\w+")):
-        ff_classes = [c for c in tag.get("class", []) if c.startswith("ff")]
+    if _is_lxml(soup):
+        tagged = []
+        for tag in soup.iter():
+            if not isinstance(tag.tag, str) or "ff" not in (tag.get("class") or ""):
+                continue
+            if any(re.match(r"ff\w", c) for c in _cls(tag)):
+                own = [tag.text or ""] + [child.tail or "" for child in tag]
+                tagged.append((tag, "".join(own)))
+    else:
+        tagged = [(tag, "".join(str(t) for t in tag.find_all(string=True, recursive=False)))
+                  for tag in soup.find_all(class_=re.compile(r"^ff\w+"))]
+    for tag, own_text in tagged:
+        ff_classes = [c for c in _cls(tag) if c.startswith("ff")]
         if not ff_classes:
             continue
-        own_text = "".join(str(t) for t in tag.find_all(string=True, recursive=False))
         if not own_text.strip():
             continue
         entry = stats.setdefault(ff_classes[0], [0, 0, 0])
@@ -676,7 +807,7 @@ def set_sideways_room(lines: List[Dict[str, Any]]) -> None:
     cell had to fit in the width of its original words.
     """
     boxed = [l for l in lines if l.get("box") and l.get("em") and l.get("div") is not None
-             and l["div"].get_text().strip()]
+             and _text(l["div"]).strip()]
     if not boxed:
         return
     edge = max(l["box"][1] for l in boxed)
@@ -692,7 +823,7 @@ def set_sideways_room(lines: List[Dict[str, Any]]) -> None:
                 continue
             if o_left >= right - 1:
                 limit = min(limit, o_left - 0.5 * l["em"])
-        l["div"]["data-frame-room"] = f"{max(0.0, limit - right):.2f}"
+        _set(l["div"], "data-frame-room", f"{max(0.0, limit - right):.2f}")
 
 
 def pair_split_cells(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List[Tuple[Tuple[str, Any], Tuple[str, Any]]]:
@@ -788,7 +919,7 @@ def pair_split_cells(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> List
             if left_diff > 0.2 * em and mid_diff < left_diff:
                 for row, member in ((up, lead), (low, cont)):
                     if len(row["spans"]) == 1:
-                        member[1]["data-cell-center"] = "1"
+                        _set(member[1], "data-cell-center", "1")
     return pairs
 
 
@@ -811,7 +942,7 @@ def glue_symbol_tails(lines: List[Dict[str, Any]], texts: Dict[str, str]) -> Lis
     def plain(gid: str, span: Any) -> str:
         text = texts.get(gid)
         if text is None:
-            text = span.get_text()
+            text = _text(span)
         return re.sub(r"</?[a-z_0-9]+>", "", text)
 
     rows = []
@@ -1427,8 +1558,9 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             - original_texts_map: Map of unique translation IDs to unified text strings.
             - tid_to_page: Map of unique translation IDs to their zero-based page index.
     """
-    with open(raw_html_path, "r", encoding="utf-8") as f:
-        soup = BeautifulSoup(f.read(), "lxml")
+    with open(raw_html_path, "rb") as f:
+        soup = lxml.html.document_fromstring(
+            f.read(), parser=lxml.html.HTMLParser(encoding="utf-8", huge_tree=True))
 
     apply_embedded_font_styles(soup)
     matrix_map: Dict[str, Tuple[float, float]] = parse_matrix_classes(soup)
@@ -1441,7 +1573,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
     # Exact rendered geometry of every line (None -> estimate-based fallback)
     from .geometry import measure_line_boxes
     measured_boxes = measure_line_boxes(raw_html_path)
-    pages_list = soup.find_all("div", class_="pf")
+    pages_list = [e for e in soup.iter("div") if "pf" in _cls(e)]
     symbol_fonts: Set[str] = detect_symbol_font_classes(soup)
     font_size_map: Dict[str, float] = parse_font_sizes(soup)
 
@@ -1455,7 +1587,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
 
     for page_idx, page_el in enumerate(pages_list):
         # 1. Collect all raw line containers on this page
-        div_t_elements = page_el.find_all("div", class_="t")
+        div_t_elements = [e for e in page_el.iter("div") if e is not page_el and "t" in _cls(e)]
         
         # 2. Extract real geometric positions for layout sorting
         # def get_div_sort_key(div_t_node: Any) -> Tuple[float, float]:
@@ -1480,13 +1612,13 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
         # word-by-word attention maps of a transformer paper), not a table:
         # they are left exactly as drawn instead of becoming one segment each.
         def _sideways_word(d: Any) -> bool:
-            return (bool(rotated_classes.keys() & set(d.get("class", [])))
-                    and re.fullmatch(r"\S{1,30}", d.get_text().strip()) is not None)
+            return (bool(rotated_classes.keys() & set(_cls(d)))
+                    and re.fullmatch(r"\S{1,30}", _text(d).strip()) is not None)
         # A table printed sideways also has single words ("mudflow", "Granite"),
         # but among many lines of several words ("Landslide and", "140 cm"):
         # only a page whose sideways lines are nearly all single words is a figure.
         sideways_lines = sum(1 for d in sorted_div_t
-                             if rotated_classes.keys() & set(d.get("class", [])) and d.get_text().strip())
+                             if rotated_classes.keys() & set(_cls(d)) and _text(d).strip())
         sideways_words = sum(1 for d in sorted_div_t if _sideways_word(d))
         figure_words = sideways_words >= 15 and sideways_words >= 0.8 * sideways_lines
         page_lines: List[Dict[str, Any]] = []
@@ -1497,7 +1629,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
 
         for line_idx, div_t in enumerate(sorted_div_t):
             # Determine line scaling factors (scaleX, scaleY)
-            classes = div_t.get("class", [])
+            classes = _cls(div_t)
             if figure_words and _sideways_word(div_t):
                 continue
             line_spans: List[Tuple[str, Any]] = []
@@ -1513,14 +1645,14 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             line_rot = next((rotated_classes[c] for c in classes if c in rotated_classes), None)
             if line_rot:
                 sx_orig, sy_orig = line_rot[0], line_rot[1]
-                div_t["data-rot"] = ",".join(f"{v:.6f}" for v in line_rot[2:])
+                div_t.set("data-rot", ",".join(f"{v:.6f}" for v in line_rot[2:]))
 
             # Hidden OCR text over a scan: once translated, the page script
             # paints the new words visibly over a mask hiding the scanned ones.
             if hidden_colors & set(classes):
-                div_t["data-ocr"] = "1"
+                div_t.set("data-ocr", "1")
 
-            children = list(div_t.contents)
+            children = _pieces(div_t)
 
             # Word-space threshold relative to the rendered font size: a fixed
             # 2.5px merged real word spaces of small fonts (footnotes, author
@@ -1533,21 +1665,22 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             flattened_children: List[Any] = []
             
             def flatten_element(element: Any, active_classes: List[str]) -> None:
-                if isinstance(element, NavigableString):
-                    if str(element).strip():
+                if isinstance(element, str):
+                    if element.strip():
                         # Wrap raw text nodes in a cloned span with inherited classes (ff2, fc0, etc.)
-                        new_span = soup.new_tag("span", attrs={"class": " ".join(active_classes)})
-                        new_span.string = str(element)
-                        flattened_children.append(new_span)
+                        flattened_children.append(_new("span", {"class": " ".join(active_classes)}, element))
                     else:
                         flattened_children.append(element)
-                elif element.name == "span" and element.get("class") and any(cls.startswith("_") for cls in element.get("class")):
+                    return
+                element_tag = _tag(element)
+                element_classes = _cls(element)
+                if element_tag == "span" and element_classes and any(cls.startswith("_") for cls in element_classes):
                     # Spacers are kept flat without wrapping
                     flattened_children.append(element)
-                elif element.name in ["span", "b", "i", "sup", "sub", "em", "strong"]:
+                elif element_tag in ["span", "b", "i", "sup", "sub", "em", "strong"]:
                     current_classes = list(active_classes)
-                    if element.get("class"):
-                        own = element.get("class")
+                    if element_classes:
+                        own = element_classes
                         # The innermost style wins: a black span (fc0) inside a
                         # blue line (fc1) is black. Inherited classes of the same
                         # kind are dropped instead of accumulating. pdf2htmlEX
@@ -1558,7 +1691,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                         own_kinds = {_style_kind(c) for c in own} - {None}
                         current_classes = [c for c in current_classes if _style_kind(c) not in own_kinds]
                         current_classes.extend(own)
-                    for child_node in list(element.contents):
+                    for child_node in _pieces(element):
                         flatten_element(child_node, current_classes)
                 else:
                     flattened_children.append(element)
@@ -1571,20 +1704,19 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
 
             # Re-bind processing contents to our perfectly flattened line nodes
             children = flattened_children
-            div_t.clear()
+            del div_t[:]
+            div_t.text = None
 
             div_t_text_preview = " ".join(
-                (c.get_text() if hasattr(c, "get_text") else str(c)) for c in children
-                if not (getattr(c, "name", None) == "span" and c.get("class") and any(k.startswith("_") for k in c.get("class")))
+                _text(c) for c in children
+                if not (_tag(c) == "span" and any(k.startswith("_") for k in _cls(c)))
             )
             # Justified-line detection: several wide gaps of near-equal width on
             # one line are stretched word spaces, not table column cuts.
             wide_gaps: List[float] = []
             for ch in children:
-                ch_classes = ch.get("class") if hasattr(ch, "get") else None
-                if isinstance(ch_classes, str):
-                    ch_classes = ch_classes.split()
-                if getattr(ch, "name", None) == "span" and ch_classes and any(c.startswith("_") for c in ch_classes):
+                ch_classes = _cls(ch)
+                if _tag(ch) == "span" and ch_classes and any(c.startswith("_") for c in ch_classes):
                     w = next((spacer_map[c[1:]] for c in ch_classes if c.startswith("_") and c[1:] in spacer_map), 0.0)
                     w *= sx_orig
                     if w >= min(threshold_px, 0.8 * em_px if em_px else threshold_px):
@@ -1634,10 +1766,10 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                     ff_weight: Dict[str, int] = {}
                     fs_weight: Dict[str, int] = {}
                     for el in current_group_elements:
-                        if not hasattr(el, "get"):
+                        if isinstance(el, str):
                             continue
-                        el_classes = el.get("class", []) or []
-                        weight = len(el.get_text().strip())
+                        el_classes = _cls(el)
+                        weight = len(_text(el).strip())
                         if weight == 0:
                             continue
                         ff = next((c for c in el_classes if c.startswith("ff")), line_ff)
@@ -1652,7 +1784,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                     if fs_weight:
                         inherited_classes.append(max(fs_weight, key=fs_weight.get))
                     # Wrap the unified group in a single localizable span
-                    group_span = soup.new_tag("span", attrs={
+                    group_span = _new("span", {
                         "class": " ".join(inherited_classes),
                         "data-trans-id": gid,
                         "data-sx": str(sx_orig),
@@ -1660,13 +1792,13 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                         "style": "display:inline;"
                     })
                     for el in current_group_elements:
-                        group_span.append(el)
+                        _append(group_span, el)
                     
                     # --- GEOMETRIC RESTORATION FIX ---
                     # Cache the exact original styled inner HTML inside the DOM.
                     # This ensures we can restore the pristine English text and fonts
                     # without causing layout metrics or scale calculation drift.
-                    group_span["data-orig-html"] = group_span.decode_contents()
+                    group_span.set("data-orig-html", _inner_html(group_span))
 
                     div_t.append(group_span)
                     line_spans.append((gid, group_span))
@@ -1674,7 +1806,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 else:
                     # Fallback for empty spaces or layout floats
                     for el in current_group_elements:
-                        div_t.append(el)
+                        _append(div_t, el)
 
                 current_group_text.clear()
                 current_group_elements.clear()
@@ -1691,16 +1823,10 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 width = 0.0
 
                 # --- FIX : Systematic and defensive initialization of child_classes ---
-                raw_classes = child.get("class") if hasattr(child, "get") else None
-                if isinstance(raw_classes, str):
-                    child_classes = raw_classes.split()
-                elif isinstance(raw_classes, list):
-                    child_classes = [str(cls) for cls in raw_classes]
-                else:
-                    child_classes = []
+                child_classes = _cls(child)
 
                 # Now that it's initialized, we can use it safely
-                if child.name == "span" and any(cls.startswith("_") for cls in child_classes):
+                if _tag(child) == "span" and any(cls.startswith("_") for cls in child_classes):
                     is_spacer = True
                     known_width = False
                     for cls in child_classes:
@@ -1710,7 +1836,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                             break
                     # pdf2htmlEX writes plain word spaces as <span class="_"> </span>
                     # (no width class): a literal blank is always a real word space.
-                    if not known_width and child.get_text() and not child.get_text().strip():
+                    if not known_width and _text(child) and not _text(child).strip():
                         current_group_elements.append(child)
                         current_group_text.append(" ")
                         continue
@@ -1730,11 +1856,9 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                     # lowercase test and split the line in two segments).
                     next_text = ""
                     for nxt in children[child_pos + 1:]:
-                        n_cls = nxt.get("class") if hasattr(nxt, "get") else None
-                        if isinstance(n_cls, str):
-                            n_cls = n_cls.split()
-                        piece = nxt.get_text() if hasattr(nxt, "get_text") else str(nxt)
-                        if getattr(nxt, "name", None) == "span" and n_cls and any(c.startswith("_") for c in n_cls):
+                        n_cls = _cls(nxt)
+                        piece = _text(nxt)
+                        if _tag(nxt) == "span" and n_cls and any(c.startswith("_") for c in n_cls):
                             if piece.strip() == "" and piece and next_text:
                                 break          # a real word space: the next word is complete
                             continue           # kerning adjustment inside the word
@@ -1766,7 +1890,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                     elif abs(scaled_width) >= threshold_px:  # Uses the user-defined threshold px
                         # Case 1: Structural spacing -> Commit active group and append Red Cut marker
                         commit_group()
-                        div_t.append(child)
+                        _append(div_t, child)
                     elif scaled_width >= word_space_px:
                         # Case 2: Real word spacing -> Accumulate space and continue
                         current_group_elements.append(child)
@@ -1781,7 +1905,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                         current_group_elements.append(child)
                     else:
                         # Extract raw text content
-                        text_content = child.get_text()
+                        text_content = _text(child)
                         # --- NORMALIZATION FIX: broken symbol-font encodings (Elsevier MT/Adv fonts) ---
                         # Only applied to font classes detected as symbol fonts, so real text
                         # such as Icelandic 'Þór' or the fraction '¼' is never corrupted.
@@ -1856,16 +1980,16 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 gid, span = line["spans"][0]
                 line_text = original_texts_map.pop(gid)
                 tid_to_page.pop(gid, None)
-                span["data-para"] = pid
-                span["data-para-line"] = str(line_no)
+                span.set("data-para", pid)
+                span.set("data-para-line", str(line_no))
                 for piece in sorted(line.get("pieces", []), key=lambda pc: pc.get("x") or 0.0):
                     piece_texts = []
                     for p_gid, p_span in piece["spans"]:
                         piece_texts.append(original_texts_map.pop(p_gid, "").strip())
                         tid_to_page.pop(p_gid, None)
-                        p_span["data-para"] = pid
-                        p_span["data-para-line"] = str(line_no)
-                        p_span["data-para-absorbed"] = "1"
+                        p_span.set("data-para", pid)
+                        p_span.set("data-para-line", str(line_no))
+                        p_span.set("data-para-absorbed", "1")
                     p_text = " ".join(t for t in piece_texts if t)
                     if piece.get("sup"):
                         line_text = line_text.rstrip() + f"<sup>{p_text}</sup>"
@@ -1890,8 +2014,8 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 original_texts_map[lead_gid] = join_paragraph_lines(
                     [original_texts_map[lead_gid], original_texts_map.pop(cont_gid)])
                 tid_to_page.pop(cont_gid, None)
-                lead_span["data-cell-next"] = cont_gid
-                cont_span["data-cell-joined"] = lead_gid
+                lead_span.set("data-cell-next", cont_gid)
+                cont_span.set("data-cell-joined", lead_gid)
             # Unit symbols cut off a cell's words ("Longitude (" + "°" + " ′ ″)"):
             # one segment, the symbols hidden once the cell is translated.
             for (lead_gid, lead_span), tail, room in glue_symbol_tails(frame_lines, original_texts_map):
@@ -1901,16 +2025,16 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
                 for t_gid, t_span in tail:
                     piece = original_texts_map.pop(t_gid, None)
                     if piece is None:
-                        piece = t_span.get_text()
+                        piece = _text(t_span)
                     tid_to_page.pop(t_gid, None)
                     text += piece
-                    t_span["data-glued"] = lead_gid
+                    t_span.set("data-glued", lead_gid)
                 original_texts_map[lead_gid] = re.sub(r"\s+", " ", text).strip()
-                lead_span["data-glue-room"] = f"{room:.2f}"
+                lead_span.set("data-glue-room", f"{room:.2f}")
 
     # ── 2. EMBED GLASS OVERLAYS ON ALL PAGES ──
     for p_idx, page in enumerate(pages_list):
-        glass_div = soup.new_tag("div", attrs={
+        glass_div = _new("div", {
             "id": f"glass-overlay-t-{p_idx}",
             "style": (
                 "position: absolute; "
@@ -1933,7 +2057,7 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             )
         })
 
-        inner_div = soup.new_tag("div", attrs={
+        inner_div = _new("div", {
             "style": (
                 "background: rgba(255,255,255,0.92); "
                 "padding: 24px 40px; "
@@ -1946,21 +2070,21 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
             )
         })
 
-        loader_div = soup.new_tag("div", attrs={"class": "circular-loader"})
+        loader_div = _new("div", {"class": "circular-loader"})
         inner_div.append(loader_div)
 
-        text_p = soup.new_tag("p", attrs={
+        text_p = _new("p", {
             "style": "color:#1e293b; font-size:14px; font-weight:600; margin:0; font-family: sans-serif;"
         })
-        text_p.string = "Waiting for translation..."
+        text_p.text = "Waiting for translation..."
         inner_div.append(text_p)
 
         glass_div.append(inner_div)
         page.append(glass_div)
 
     # ── 3. INJECT STYLESHEET RULES (Shimmers, Spinners) ──
-    style_tag = soup.new_tag("style")
-    style_tag.string = """
+    style_tag = _new("style")
+    style_tag.text = """
         #sidebar { display: none !important; }
         /* pdf2htmlEX lazily hides off-screen pages (display:none): their lines
            would have no geometry for the paragraph reflow. Keep them rendered. */
@@ -2048,8 +2172,8 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
     soup.head.append(style_tag)
 
     # ── 4. INJECT CLIENT JAVASCRIPT ACTIONS (DOM streams & dynamic page resets) ──
-    script_tag = soup.new_tag("script")
-    script_tag.string = r"""
+    script_tag = _new("script")
+    script_tag.text = r"""
 
         // ══════════════════════════════════════════════════════════════════
         // PARAGRAPH REFLOW (DeepL-style): a paragraph is translated as ONE text,
@@ -3236,6 +3360,6 @@ def instrument_html(raw_html_path: str, output_html_path: str) -> Tuple[Dict[str
 
     # ── 5. SAVE INSTRUMENTED HTML ──
     with open(output_html_path, "w", encoding="utf-8") as f:
-        f.write(str(soup))
+        f.write(lxml.html.tostring(soup.getroottree(), encoding="unicode"))
 
     return original_texts_map, tid_to_page
