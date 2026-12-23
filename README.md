@@ -89,12 +89,6 @@ Built with a local-first architecture, RockTranslate prioritizes performance, re
 *   **Privacy-Conscious Workflow:** Supports offline and local-first execution via local LLMs (Ollama) to guarantee complete data privacy.
 *   **Open-Source and Community-Driven:** Built entirely on open-source foundations, giving control back to the scientific community.
 
-### 🆕 Latest additions
-
-*   **New in 2.0.8 — talk with the paper:** next to Translate and Explain, **Discuter** (Ctrl+L) is a conversation about the passage you selected ("explain it with an example", "solve this exercise step by step"), grounded in its page; ask by **voice** and hear answers **read aloud**. Translations in the bubble keep the passage's layout (paragraphs, lists, subscripts). Open a PDF from **anything you copied** (Ctrl+V: a file copied in the Explorer, a path, a link, an arXiv id), **highlights** shown on the translation and exported **into the PDF**, **TMX** translation memory, icons everywhere. [Full list →](CHANGELOG.md)
-*   **New in 2.0.7 — sideways tables, rotation and a toolbar:** tables printed sideways (rotated 90°) are now translated in place and keep their rotation, each cell in its column; a **quick actions toolbar** in the menu bar (translate the page, views, night, search, questions, snapshot…) with **rotate ↺ ↻ by 90°** for both panes, to read sideways pages comfortably. Also: narrow side captions are translated as one paragraph, switching the target language restores the original text exactly, and "reset and translate again" really translates again. [Full list →](CHANGELOG.md)
-*   **A PDF reader that understands the paper (new in 2.0.6):** select 4 lines and read their translation or a plain explanation in a bubble within ~2 s; hover a citation, figure or equation to preview it; ask the paper a question and land on the exact passage; summaries per section, paper glossary, notes, night reading, tabs, command palette. [See it →](#e-read-with-rocktranslate-new-in-206)
-
 ---
 
 
