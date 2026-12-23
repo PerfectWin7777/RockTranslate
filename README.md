@@ -15,8 +15,8 @@
 
 <p align="center">
   <!-- High-visibility dynamic download badge -->
-  <a href="https://github.com/PerfectWin7777/RockTranslate/releases/download/v2.10/RockTranslate_Setup_v2.10.exe">
-    <img src="https://img.shields.io/badge/Download-Windows%20GUI%20Installer%20v2.10-blue?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows GUI Installer" />
+  <a href="https://github.com/PerfectWin7777/RockTranslate/releases/download/v2.10.1/RockTranslate_Setup_v2.10.1.exe">
+    <img src="https://img.shields.io/badge/Download-Windows%20GUI%20Installer%20v2.10.1-blue?style=for-the-badge&logo=windows&logoColor=white" alt="Download Windows GUI Installer" />
   </a>
 </p>
 
@@ -28,7 +28,7 @@
 
 ---
 
-### 📥 [Click here to download the standalone Windows Desktop GUI Installer v2.10 (.exe)](https://github.com/PerfectWin7777/RockTranslate/releases/download/v2.10/RockTranslate_Setup_v2.10.exe)
+### 📥 [Click here to download the standalone Windows Desktop GUI Installer v2.10.1 (.exe)](https://github.com/PerfectWin7777/RockTranslate/releases/download/v2.10.1/RockTranslate_Setup_v2.10.1.exe)
 
 > **In one sentence:** RockTranslate translates scientific PDFs with AI while keeping the exact layout (equations, columns, tables and figures stay in place). It is also a reader that explains the paper, and an extractor that turns PDFs into JSON/Markdown for RAG. Free, open source (MIT), runs locally with Ollama or with your own API key.
 
@@ -216,7 +216,7 @@ A responsive desktop application featuring:
 *   Visual shimmer skeleton loaders and real-time status bars [1, 2].
 *   A full reading assistant (selection bubble, link previews, contents, questions, notes, glossary): see §5.E.
 
-### 📥 [Click here to download the standalone Windows Desktop GUI Installer v2.10 (.exe)](https://github.com/PerfectWin7777/RockTranslate/releases/download/v2.10/RockTranslate_Setup_v2.10.exe)
+### 📥 [Click here to download the standalone Windows Desktop GUI Installer v2.10.1 (.exe)](https://github.com/PerfectWin7777/RockTranslate/releases/download/v2.10.1/RockTranslate_Setup_v2.10.1.exe)
 
 ### B. Command-Line Interface (CLI)
 A lightweight execution engine that can be run globally from the terminal once installed [3].
