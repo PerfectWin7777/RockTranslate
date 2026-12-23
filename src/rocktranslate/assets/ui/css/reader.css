@@ -235,6 +235,15 @@
 .rt-icon-btn .rt-svg { width: 15px; height: 15px; }
 .rt-menu-item { display: flex; align-items: center; gap: 8px; }
 .rt-menu-ico { width: 16px; display: inline-flex; color: var(--rt-text-3); }
+/* coloured like the ribbon (css/ribbon.css [data-tint]) */
+.rt-menu-ico[data-tint] { color: var(--rt-ic-blue); }
+.rt-menu-ico[data-tint="violet"] { color: var(--rt-ic-violet); }
+.rt-menu-ico[data-tint="green"] { color: var(--rt-ic-green); }
+.rt-menu-ico[data-tint="amber"] { color: var(--rt-ic-amber); }
+.rt-menu-ico[data-tint="teal"] { color: var(--rt-ic-teal); }
+.rt-menu-ico[data-tint="sky"] { color: var(--rt-ic-sky); }
+.rt-menu-ico[data-tint="red"] { color: var(--rt-ic-red); }
+.rt-menu-ico[data-tint="indigo"] { color: var(--rt-ic-indigo); }
 .rt-menu-lbl { flex: 1; }
 .rt-sp-tabs button { display: inline-flex; align-items: center; gap: 5px; }
 .rt-sp-tab-ico { display: inline-flex; }

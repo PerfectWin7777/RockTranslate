@@ -252,6 +252,27 @@
     ];
     window.RT_RIBBON = RT_RIBBON;
 
+    // Colour family of each ribbon icon, by what the command does (css/ribbon.css)
+    const TINTS = {
+        blue: ['folder-open', 'link', 'clipboard-paste', 'history', 'file', 'info', 'hand', 'text-cursor', 'chevron-left',
+            'chevron-right', 'hash', 'book-open', 'gallery-vertical', 'layout-grid', 'list-tree', 'panel-right', 'book',
+            'app-window', 'monitor', 'library', 'columns-2', 'globe'],
+        violet: ['languages', 'file-text', 'files', 'repeat', 'refresh-cw', 'book-a', 'chevrons-right', 'list-checks'],
+        green: ['file-down', 'save', 'file-output', 'file-braces', 'table', 'images', 'blocks', 'printer', 'combine',
+            'copy', 'quote', 'notebook-pen', 'git-branch'],
+        amber: ['highlighter', 'underline', 'strikethrough', 'sticky-note', 'type', 'pen-line', 'shapes', 'stamp',
+            'pencil', 'signature', 'clipboard-list', 'scissors', 'lightbulb', 'sun'],
+        teal: ['message-circle-question', 'scroll-text', 'messages-square', 'volume-2', 'mic', 'git-compare', 'pen-tool',
+            'search', 'scan-text', 'scan', 'image', 'image-plus', 'mouse-pointer-2'],
+        sky: ['zoom-in', 'zoom-out', 'ratio', 'move-horizontal', 'maximize', 'expand', 'rotate-ccw', 'rotate-cw', 'moon'],
+        red: ['circle-x', 'log-out', 'eraser', 'bug', 'undo-2'],
+        indigo: ['sliders-horizontal', 'key-round', 'cpu', 'settings', 'keyboard', 'command', 'monitor-cog', 'activity',
+            'graduation-cap', 'rocket'],
+    };
+    const TINT_OF = {};
+    Object.entries(TINTS).forEach(([tint, icons]) => icons.forEach((icon) => { TINT_OF[icon] = tint; }));
+    window.RT_TINT = (icon) => TINT_OF[icon] || 'blue';
+
     /** Every runnable ribbon command, for the command palette (deduplicated). */
     window.RT_RIBBON_COMMANDS = function (c) {
         const seen = new Set(), out = [];
@@ -355,7 +376,10 @@
             currentGroups() { const t = this.tabs.find((x) => x.id === this.tab) || this.tabs[1]; return t.groups; },
             // The layout height under the bar (the peeked ribbon floats over the page)
             syncHeight() {
-                const h = 40 + (this.collapsed || this.backstage() ? 0 : 92);
+                const css = getComputedStyle(document.documentElement);
+                const bar = parseFloat(css.getPropertyValue('--rt-titlebar-h')) || 32;
+                const ribbon = parseFloat(css.getPropertyValue('--rt-ribbon-h')) || 92;
+                const h = bar + (this.collapsed || this.backstage() ? 0 : ribbon);
                 document.documentElement.style.setProperty('--rt-menubar-h', h + 'px');
                 document.documentElement.classList.toggle('rt-custom-titlebar', !!this.win.custom);
                 setTimeout(() => { try { RT.pdfFrame().contentWindow.dispatchEvent(new Event('resize')); } catch (e) { } }, 220);

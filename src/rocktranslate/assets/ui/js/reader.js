@@ -740,7 +740,7 @@
         menu._items = items;
         menu.innerHTML = items.map((it, i) => it.sep ? '<div class="rt-sep"></div>' :
             `<div class="rt-menu-item${it.disabled ? ' disabled' : ''}" data-i="${it.disabled ? '' : i}">` +
-            `<span class="rt-menu-ico">${it.icon ? RT_ICON(it.icon) : ''}</span>` +
+            `<span class="rt-menu-ico"${it.icon && window.RT_TINT ? ` data-tint="${RT_TINT(it.icon)}"` : ''}>${it.icon ? RT_ICON(it.icon) : ''}</span>` +
             `<span class="rt-menu-lbl">${RT.esc(it.label)}</span><span class="rt-sc">${RT.esc(it.sc || '')}</span></div>`).join('');
         menu.style.display = 'block';
         menu.style.left = Math.max(6, Math.min(x, window.innerWidth - menu.offsetWidth - 6)) + 'px';
@@ -760,8 +760,31 @@
         items.push({ icon: 'scan', label: RT.t('rd_snapshot'), sc: 'Ctrl+Shift+S', run: () => startSnapshot(side) });
         if (side === 'original') items.push({ icon: 'image', label: RT.t('rd_page_image'), run: () => copyOriginalPage(pageNumber) });
         else items.push({ icon: 'image-plus', label: RT.t('rd_trans_page_image'), run: () => copyTranslatedPage(pageNumber) });
-        if (pageNumber) items.push({ icon: 'file-text', label: RT.t('rd_translate_page') + ` (${pageNumber})`, run: () => translatePages([pageNumber - 1], true) });
+        if (pageNumber) items.push({ sep: true }, ...pageTranslationItems(pageNumber, side));
         return items;
+    }
+    // Translation of the clicked page and its neighbours (0-based indices sent to the API)
+    function pageTranslationItems(n, side) {
+        const app = RT.app(), total = (app && app.pagesCount) || 0;
+        const busy = !!(window.Alpine && Alpine.store('trans').running);
+        const range = (from, to) => Array.from({ length: to - from + 1 }, (_, i) => from - 1 + i);
+        const items = [{ icon: 'file-text', label: RT.t('rd_translate_page') + ` (${n})`, disabled: busy, run: () => translatePages([n - 1], true) }];
+        if (!total || n < total) items.push({ icon: 'files', label: RT.t('rd_translate_page_next') + ` (${n}–${n + 1})`, disabled: busy, run: () => translatePages(range(n, n + 1), true) });
+        if (n > 1) items.push({ icon: 'files', label: RT.t('rd_translate_page_prev') + ` (${n - 1}–${n})`, disabled: busy, run: () => translatePages(range(n - 1, n), true) });
+        if (total && n < total - 1) items.push({ icon: 'chevrons-right', label: RT.t('rd_translate_to_end') + ` (${n}–${total})`, disabled: busy, run: () => translatePages(range(n, total), true) });
+        items.push({ icon: 'list-checks', label: RT.t('rd_translate_choose'), disabled: busy,
+            run: () => window.dispatchEvent(new CustomEvent('execute-menu-action', { detail: { action: 'toggle-translation-range' } })) });
+        items.push({ icon: 'refresh-cw', label: RT.t('rd_retranslate_page') + ` (${n})`, disabled: busy, run: () => retranslatePage(n) });
+        const ocr = window.RT_OCR;
+        if (side === 'original' && ocr && ocr.state && ocr.state.scanned && ocr.state.scanned.get(n - 1) === true) {
+            items.push({ icon: 'scan-text', label: RT.t('rd_ocr_page') + ` (${n})`, disabled: !!ocr.state.busy, run: () => ocr.readPages([n - 1]) });
+        }
+        return items;
+    }
+    async function retranslatePage(n) {
+        const api = RT.api(); if (!api) return;
+        await api.reset_translation_range(String(n), true);   // forgets the saved translation too
+        translatePages([n - 1], true);
     }
 
     // ── Attach to the two frames ─────────────────────────────────────────────
@@ -1003,7 +1026,7 @@
     let snapOverlay = null;
 
     // Page under a point of the window: { index, rect } (rect in window coordinates)
-    function pageAt(side, x, y) {
+    function snapPageAt(side, x, y) {
         const frame = side === 'original' ? RT.pdfFrame() : RT.htmlFrame();
         if (!frame || !frame.contentDocument) return null;
         const fr = frame.getBoundingClientRect();
@@ -1037,7 +1060,7 @@
         const onKey = (e) => { if (e.key === 'Escape') cancel(); };
         document.addEventListener('keydown', onKey, true);
         const showPage = (x, y) => {
-            const hit = dragging ? null : pageAt(side, x, y);
+            const hit = dragging ? null : snapPageAt(side, x, y);
             if (!hit) { pageEl.style.display = 'none'; return; }
             const pr = snapOverlay.getBoundingClientRect();
             const L = Math.max(hit.rect.left, pr.left), T = Math.max(hit.rect.top, pr.top);
@@ -1079,7 +1102,7 @@
             start = null; dragging = false;
             if (!wasDrag) {
                 // A click: the whole page under the cursor
-                const hit = pageAt(side, e.clientX, e.clientY);
+                const hit = snapPageAt(side, e.clientX, e.clientY);
                 if (!hit) return;  // clicked between pages: stay in capture mode
                 cancel();
                 (side === 'original' ? copyOriginalPage(hit.number) : copyTranslatedPage(hit.number)).catch((err) => console.error(err));

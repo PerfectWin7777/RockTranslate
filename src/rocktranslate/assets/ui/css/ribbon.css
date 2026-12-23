@@ -4,7 +4,18 @@
  * Loaded after menubar.css: #menubar-container becomes a two-row chrome.
  */
 
-:root { --rt-titlebar-h: 40px; --rt-ribbon-h: 92px; --rt-menubar-h: 132px; }
+:root { --rt-titlebar-h: 32px; --rt-ribbon-h: 92px; --rt-menubar-h: 124px; }
+
+/* Ribbon icon colours: one family per kind of command (js/ribbon.js RT_TINT),
+   strong enough on white, lighter on the dark theme. */
+:root {
+    --rt-ic-blue: #1a6ee0; --rt-ic-violet: #7b4fe0; --rt-ic-green: #15994a; --rt-ic-amber: #e07800;
+    --rt-ic-teal: #0b968a; --rt-ic-sky: #0891b2; --rt-ic-red: #d93025; --rt-ic-indigo: #4f5bd5;
+}
+:root[data-theme="dark"] {
+    --rt-ic-blue: #5ea2ff; --rt-ic-violet: #a98bff; --rt-ic-green: #4cd283; --rt-ic-amber: #ffad42;
+    --rt-ic-teal: #33d1c0; --rt-ic-sky: #45c6e6; --rt-ic-red: #ff7b72; --rt-ic-indigo: #8f9bff;
+}
 
 #menubar-container.rt-chrome-bar {
     height: var(--rt-menubar-h);
@@ -124,7 +135,22 @@
     height: 22px; padding: 0 7px 0 5px; border-radius: var(--rt-radius-xs);
     white-space: nowrap; cursor: default; position: relative;
 }
-.rt-rb-btn .rt-rb-ic .rt-svg { width: 15px; height: 15px; display: block; }
+.rt-rb-btn .rt-rb-ic .rt-svg { width: 16px; height: 16px; display: block; }
+[data-tint="blue"] { color: var(--rt-ic-blue); }
+[data-tint="violet"] { color: var(--rt-ic-violet); }
+[data-tint="green"] { color: var(--rt-ic-green); }
+[data-tint="amber"] { color: var(--rt-ic-amber); }
+[data-tint="teal"] { color: var(--rt-ic-teal); }
+[data-tint="sky"] { color: var(--rt-ic-sky); }
+[data-tint="red"] { color: var(--rt-ic-red); }
+[data-tint="indigo"] { color: var(--rt-ic-indigo); }
+/* big buttons: the icon sits on a soft tile of its own colour */
+.rt-rb-btn.big .rt-rb-ic {
+    display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px;
+    background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.rt-rb-btn.on .rt-rb-ic { color: var(--rt-accent); }
+.rt-rb-btn:disabled .rt-rb-ic { filter: grayscale(1); }
 .rt-rb-btn:hover:not(:disabled) { background: var(--rt-hover); }
 .rt-rb-btn:active:not(:disabled), .rt-rb-btn.open { background: var(--rt-pressed); }
 .rt-rb-btn.on { background: var(--rt-accent-soft); color: var(--rt-accent); border-color: transparent; }
@@ -138,7 +164,7 @@
     grid-row: span 3; height: 70px; min-width: 56px; max-width: 92px;
     flex-direction: column; justify-content: center; gap: 4px; padding: 4px 6px;
 }
-.rt-rb-btn.big .rt-rb-ic .rt-svg { width: 26px; height: 26px; }
+.rt-rb-btn.big .rt-rb-ic .rt-svg { width: 24px; height: 24px; }
 .rt-rb-btn.big .rt-rb-label { white-space: normal; text-align: center; line-height: 1.15; }
 
 /* dropdown of an item */

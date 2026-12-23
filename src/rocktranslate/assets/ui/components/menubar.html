@@ -72,7 +72,7 @@
                             :class="{ 'big': it.big, 'on': isOn(it), 'has-menu': it.menu, 'open': openMenu === it.id }"
                             :disabled="isOff(it)" :title="itemTitle(it)" :data-rb="it.id"
                             @click="run(it, $event)">
-                            <span class="rt-rb-ic" :data-icon="it.icon"></span>
+                            <span class="rt-rb-ic" :data-icon="it.icon" :data-tint="RT_TINT(it.icon)"></span>
                             <span class="rt-rb-label" x-text="itemLabel(it)"></span>
                             <span class="rt-rb-swatch" x-show="!!it.swatch" :style="it.swatch ? 'background:' + it.swatch() : ''"></span>
                             <span class="rt-rb-caret" x-show="!!it.menu" data-icon="chevron-down"></span>
