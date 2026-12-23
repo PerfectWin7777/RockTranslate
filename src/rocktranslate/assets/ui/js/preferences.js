@@ -44,7 +44,7 @@ window.rtFormat = {
 function preferencesController() {
     return {
         section: 'general',
-        version: '2.10',
+        version: '2.10.1',
         savedFlash: false,
         _flashTimer: null,
         p: {},

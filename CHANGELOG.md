@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.10.1 — 2026-12
+
+### Fixes
+- **Windows app: translation works again.** The 2.10 installer said that the `litellm` library was missing at the
+  first translation. LiteLLM 1.114 loads part of itself by name when it starts, which the app builder could not see,
+  so those files were left out of the installer. The installer now bundles all of LiteLLM. The `pip` package was not
+  affected.
+- When the translation library cannot load, the message now gives the real cause instead of asking to install it.
+
+### Checks
+- Every Windows build now starts the compiled app in a self-test before it can be released: it loads the translation
+  library, translates through a local test server, and reads a page with the offline OCR.
+
 ## 2.10 — 2026-12
 
 ### New

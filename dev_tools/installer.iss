@@ -8,7 +8,7 @@
 #define MyAppName "RockTranslate"
 ; The CI passes /DMyAppVersion=<version from __init__.py>; local builds use this default
 #ifndef MyAppVersion
-  #define MyAppVersion "2.10"
+  #define MyAppVersion "2.10.1"
 #endif
 #define MyAppPublisher "RockTranslate Contributors"
 #define MyAppURL "https://github.com/PerfectWin7777/RockTranslate"
