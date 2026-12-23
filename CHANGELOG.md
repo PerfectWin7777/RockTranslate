@@ -9,6 +9,14 @@
   affected.
 - When the translation library cannot load, the message now gives the real cause instead of asking to install it.
 
+### Improvements
+- **Ribbon in colour.** Each ribbon icon takes the colour of its kind of command (open, translate, export, annotate,
+  assistant, view, settings), lighter on the dark theme; big buttons sit on a soft tile of their colour.
+- **Lower tab bar.** The bar with Fichier, Accueil, Traduire, Annoter… is 32 px high instead of 40.
+- **Right click on a page:** translate this page, this page and the next, this page and the previous one, from this
+  page to the end, choose the pages, translate this page again, and read it with the OCR when it is scanned. The
+  "Translate this page" entry, missing since 2.10, is back.
+
 ### Checks
 - Every Windows build now starts the compiled app in a self-test before it can be released: it loads the translation
   library, translates through a local test server, and reads a page with the offline OCR.
