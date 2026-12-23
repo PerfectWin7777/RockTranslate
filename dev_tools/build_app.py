@@ -73,7 +73,14 @@ def main() -> None:
         f"--paths={os.path.join(project_root, 'src')}", 
         "--noconsole",  # Hides the black terminal CMD window on startup
         f"--add-data={assets_src}{path_sep}{assets_dest}",
+        # litellm loads parts of itself by name at import time (since 1.114:
+        # litellm.rust_bridge.host.model_cost and its native _rust module),
+        # which PyInstaller's import scan cannot see: bundle every submodule
+        # and binary, or the app reports litellm as missing.
         "--collect-data=litellm",
+        "--collect-submodules=litellm",
+        "--collect-binaries=litellm",
+        "--hidden-import=rocktranslate.selftest",
         "--hidden-import=tiktoken_ext.openai_public",
         "--hidden-import=tiktoken_ext",
         # Webview runtime hidden imports (Critical for Windows .NET & WebKit)

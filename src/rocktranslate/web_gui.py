@@ -60,6 +60,11 @@ from rocktranslate.core.local_server import (
 
 
 def main() -> None:
+    # Release check of this very build, without a window (see selftest.py)
+    if len(sys.argv) > 1 and sys.argv[1] == "--selftest":
+        from rocktranslate.selftest import run
+        sys.exit(run(sys.argv[2:]))
+
     # Accurately record the Splash Screen startup time
     start_time = datetime.datetime.now()
 

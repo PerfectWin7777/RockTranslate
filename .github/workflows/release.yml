@@ -74,6 +74,11 @@ jobs:
           if (-not $index) { throw "UI assets missing from the bundle" }
           $engine = Get-ChildItem -Recurse -Filter pdf2htmlEX.exe dist_desktop/RockTranslate
           if (-not $engine) { throw "pdf2htmlEX.exe missing from the bundle" }
+      # The built app itself must import litellm, translate through a local
+      # OpenAI-compatible server and read a page with the offline OCR: a
+      # bundle that misses a module fails here instead of shipping.
+      - name: Self-test the built app (litellm, a translation, offline OCR)
+        run: python dev_tools/selftest_app.py --ocr -- dist_desktop/RockTranslate/RockTranslate.exe --selftest
       - name: Upload the app executable for signing
         id: app-unsigned
         if: env.SIGN == 'true'

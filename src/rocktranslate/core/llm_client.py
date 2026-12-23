@@ -30,32 +30,57 @@ class _LazyLiteLLM:
     deferring it lets the GUI window and the CLI help appear at once. Attribute
     reads and writes go to the real module, so `litellm.completion(...)` and
     test patches keep working unchanged.
+
+    The import runs once, under a lock: the background warm-up of the GUI and
+    the first translation may ask for it at the same time. When it fails, the
+    real cause is kept and shown. "litellm is not installed" is said only when
+    the package itself is absent; a broken install (a module of litellm or of
+    one of its dependencies that cannot load, as in a frozen app missing a
+    submodule) reports that module instead of asking to install litellm.
     """
     _module = None
-    _missing = False
+    _error: Optional[str] = None
+    _lock = threading.Lock()
 
     def _load(self):
-        if self._module is None and not self._missing:
-            try:
-                import litellm as module
-            except ImportError:
-                type(self)._missing = True
-                return None
-            # Quiet console, and a parameter a model does not take (e.g.
-            # 'temperature' on the Gemini 3.5 family since LiteLLM 1.11x) is
-            # dropped instead of failing every request.
-            module.suppress_debug_info = True
-            module.drop_params = True
-            type(self)._module = module
-        return self._module
+        cls = type(self)
+        if cls._module is not None or cls._error is not None:
+            return cls._module
+        with cls._lock:
+            if cls._module is None and cls._error is None:
+                try:
+                    import litellm as module
+                except ImportError as e:
+                    cls._error = self.describe_error(e)
+                    logger.opt(exception=True).error(f"LiteLLM could not be imported: {cls._error}")
+                    return None
+                # Quiet console, and a parameter a model does not take (e.g.
+                # 'temperature' on the Gemini 3.5 family since LiteLLM 1.11x) is
+                # dropped instead of failing every request.
+                module.suppress_debug_info = True
+                module.drop_params = True
+                cls._module = module
+        return cls._module
+
+    @staticmethod
+    def describe_error(error: ImportError) -> str:
+        missing = getattr(error, "name", None) or ""
+        if missing == "litellm":
+            return "The 'litellm' library is required. Please install it via 'pip install litellm'."
+        return f"The 'litellm' library is installed but could not be loaded ({type(error).__name__}: {error})."
 
     def available(self) -> bool:
         return self._load() is not None
 
+    def error(self) -> Optional[str]:
+        """Why litellm is unavailable (None when it loaded or was never tried)."""
+        self._load()
+        return type(self)._error
+
     def __getattr__(self, name):
         module = self._load()
         if module is None:
-            raise ImportError("The 'litellm' library is required. Please install it via 'pip install litellm'.")
+            raise ImportError(type(self)._error)
         return getattr(module, name)
 
     def __setattr__(self, name, value):
@@ -142,9 +167,7 @@ class LLMClient:
         self._usage_lock = threading.Lock()
 
         if not litellm.available():
-            raise ImportError(
-                "The 'litellm' library is required. Please install it via 'pip install litellm'."
-            )
+            raise ImportError(litellm.error())
 
         logger.info(f"LLMClient initialized successfully: model='{self.model}' | target_lang='{self.target_lang}'")
     
