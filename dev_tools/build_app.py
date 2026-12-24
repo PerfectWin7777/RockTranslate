@@ -12,6 +12,7 @@ Usage:
 """
 
 import os
+import re
 import sys
 import shutil
 import subprocess
@@ -28,6 +29,37 @@ def clean_outdated_build_directories(project_root: str) -> None:
                 print(f"   -> Removed old directory: {folder}/")
             except OSError as e:
                 print(f"   -> Warning: Failed to clean {folder} directory: {e}")
+
+def write_version_file(project_root: str) -> str:
+    """
+    Writes the Windows version resource of RockTranslate.exe (product name and
+    version, shown in the file properties). SignPath checks both before signing.
+    """
+    init_path = os.path.join(project_root, "src", "rocktranslate", "__init__.py")
+    with open(init_path, encoding="utf-8") as f:
+        version = re.search(r'__version__\s*=\s*"([^"]+)"', f.read()).group(1)
+    numbers = tuple(([int(n) for n in re.findall(r"\d+", version)] + [0] * 4)[:4])
+    strings = {
+        "CompanyName": "RockTranslate Contributors",
+        "FileDescription": "RockTranslate",
+        "FileVersion": version,
+        "InternalName": "RockTranslate",
+        "LegalCopyright": "RockTranslate Contributors, MIT License",
+        "OriginalFilename": "RockTranslate.exe",
+        "ProductName": "RockTranslate",
+        "ProductVersion": version,
+    }
+    table = ", ".join(f"StringStruct({k!r}, {v!r})" for k, v in strings.items())
+    os.makedirs(os.path.join(project_root, "build"), exist_ok=True)
+    path = os.path.join(project_root, "build", "version_info.txt")
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(
+            f"VSVersionInfo(ffi=FixedFileInfo(filevers={numbers}, prodvers={numbers}), "
+            f"kids=[StringFileInfo([StringTable('040904B0', [{table}])]), "
+            f"VarFileInfo([VarStruct('Translation', [1033, 1200])])])\n"
+        )
+    return path
+
 
 def main() -> None:
     """
@@ -89,6 +121,9 @@ def main() -> None:
         "--hidden-import=webview.platforms.cocoa",
         f"--distpath={os.path.join(project_root, 'dist_desktop')}",
     ]
+
+    if os.name == "nt":
+        pyinstaller_args.append(f"--version-file={write_version_file(project_root)}")
 
     # --- ADVANCED SIZE OPTIMIZATION: EXCLUDE UNUSED MODULES ---
     # We explicitly exclude PyQt6, PySide6, and PyMuPDF (fitz) to reduce final binary weight.

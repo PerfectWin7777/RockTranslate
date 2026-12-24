@@ -96,6 +96,8 @@ jobs:
           project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'rocktranslate' }}
           signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
           artifact-configuration-slug: app
+          parameters: |
+            version: "${{ needs.version.outputs.version }}"
           github-artifact-id: ${{ steps.app-unsigned.outputs.artifact-id }}
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 3600
@@ -110,6 +112,16 @@ jobs:
           }
           & $iscc "/DMyAppVersion=${{ needs.version.outputs.version }}" dev_tools/installer.iss
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup failed" }
+      - name: Check the product name and version of both executables
+        # SignPath refuses to sign a file whose metadata do not match
+        shell: pwsh
+        run: |
+          $v = "${{ needs.version.outputs.version }}"
+          foreach ($f in @("dist_desktop/RockTranslate/RockTranslate.exe", "dist_installer/RockTranslate_Setup_v$v.exe")) {
+            $i = (Get-Item $f).VersionInfo
+            Write-Host "$f : [$($i.ProductName)] [$($i.ProductVersion)]"
+            if ("$($i.ProductName)".Trim() -ne "RockTranslate" -or "$($i.ProductVersion)".Trim() -ne $v) { throw "wrong metadata in $f" }
+          }
       - name: Upload the installer for signing
         id: setup-unsigned
         if: env.SIGN == 'true'
@@ -127,6 +139,8 @@ jobs:
           project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'rocktranslate' }}
           signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
           artifact-configuration-slug: installer
+          parameters: |
+            version: "${{ needs.version.outputs.version }}"
           github-artifact-id: ${{ steps.setup-unsigned.outputs.artifact-id }}
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 3600
@@ -183,6 +197,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ needs.version.outputs.version }}
+          SIGNPATH_ORG: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
         run: |
           TAG="v$VERSION"
           if gh release view "$TAG" >/dev/null 2>&1; then
@@ -193,6 +208,10 @@ jobs:
           # Release notes = the matching section of CHANGELOG.md
           awk -v v="$VERSION" '$0 ~ "^## "v {f=1; next} /^## / && f {exit} f' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "RockTranslate $VERSION" > notes.md
+          # SignPath Foundation requires this mention on the download page
+          if [ -n "$SIGNPATH_ORG" ]; then
+            printf '\n### Code signing policy\n\nFree code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/). [Code signing policy](https://github.com/%s/blob/main/CODE_SIGNING_POLICY.md)\n' "$GITHUB_REPOSITORY" >> notes.md
+          fi
           gh release create "$TAG" --target "$GITHUB_SHA" --title "RockTranslate $TAG" --notes-file notes.md \
             artifacts/RockTranslate_Setup_v$VERSION/*.exe artifacts/python-dist/*
           echo "created=true" >> "$GITHUB_OUTPUT"
